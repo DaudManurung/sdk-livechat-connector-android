@@ -40,6 +40,7 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.retrofit)
+    implementation(libs.java.websocket)
 
     implementation(libs.gson)
     implementation(libs.converter.gson)

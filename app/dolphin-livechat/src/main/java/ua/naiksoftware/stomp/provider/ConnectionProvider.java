@@ -1,11 +1,13 @@
 package ua.naiksoftware.stomp.provider;
 
-import io.reactivex.Completable;
-import io.reactivex.Observable;
+import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Observable;
 import ua.naiksoftware.stomp.dto.LifecycleEvent;
 
 /**
  * Created by naik on 05.05.16.
+ * <p/>
+ * Revised by Surya on 02.02.25 for 3Dolphins.
  */
 public interface ConnectionProvider {
 

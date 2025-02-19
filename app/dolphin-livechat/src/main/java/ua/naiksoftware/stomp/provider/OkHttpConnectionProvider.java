@@ -1,8 +1,7 @@
 package ua.naiksoftware.stomp.provider;
 
-import android.support.annotation.NonNull;
-import android.support.annotation.Nullable;
-import android.util.Log;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -17,6 +16,9 @@ import okhttp3.WebSocketListener;
 import okio.ByteString;
 import ua.naiksoftware.stomp.dto.LifecycleEvent;
 
+/**
+ * Revised by Surya on 02.02.25 for 3Dolphins.
+ */
 public class OkHttpConnectionProvider extends AbstractConnectionProvider {
 
     public static final String TAG = "OkHttpConnProvider";

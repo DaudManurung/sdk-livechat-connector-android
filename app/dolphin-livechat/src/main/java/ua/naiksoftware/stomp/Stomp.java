@@ -1,7 +1,7 @@
 package ua.naiksoftware.stomp;
 
-import android.support.annotation.NonNull;
-import android.support.annotation.Nullable;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.Map;
 
@@ -18,6 +18,8 @@ import ua.naiksoftware.stomp.provider.WebSocketsConnectionProvider;
  * such as web socket.
  * <p>
  * Created by naik on 05.05.16.
+ * <p/>
+ * Revised by Surya on 02.02.25 for 3Dolphins.
  */
 public class Stomp {
 

@@ -1,8 +1,8 @@
 package ua.naiksoftware.stomp.provider;
 
-import android.support.annotation.NonNull;
-import android.support.annotation.Nullable;
 import android.util.Log;
+
+import androidx.annotation.NonNull;
 
 import org.java_websocket.WebSocket;
 import org.java_websocket.client.WebSocketClient;
@@ -10,6 +10,8 @@ import org.java_websocket.drafts.Draft_6455;
 import org.java_websocket.exceptions.InvalidDataException;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.ServerHandshake;
+
+import io.reactivex.rxjava3.annotations.Nullable;
 import ua.naiksoftware.stomp.dto.LifecycleEvent;
 
 import java.net.URI;
@@ -23,8 +25,9 @@ import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Created by naik on 05.05.16.
+ * <p/>
+ * Revised by Surya on 02.02.25 for 3Dolphins.
  */
-
 public class WebSocketsConnectionProvider extends AbstractConnectionProvider {
 
     private static final String TAG = WebSocketsConnectionProvider.class.getSimpleName();
