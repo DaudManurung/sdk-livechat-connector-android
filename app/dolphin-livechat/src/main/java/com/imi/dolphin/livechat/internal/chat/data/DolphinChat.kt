@@ -1,8 +1,8 @@
-package com.imi.dolphin.livechat.feature.chat.data
+package com.imi.dolphin.livechat.internal.chat.data
 
 import java.util.Date
 
-data class DolphinChat(
+internal data class DolphinChat(
     var id: String? = null,
     var isAnswer: Boolean = false,
     var text: String? = null,

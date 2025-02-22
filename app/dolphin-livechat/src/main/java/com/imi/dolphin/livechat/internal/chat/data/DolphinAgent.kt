@@ -1,4 +1,4 @@
-package com.imi.dolphin.livechat.feature.chat.data.
+package com.imi.dolphin.livechat.internal.chat.data.
 
 class DolphinAgent {
     var userId: String? = null

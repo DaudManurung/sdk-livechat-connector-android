@@ -33,23 +33,24 @@ android {
 }
 
 dependencies {
-
-    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.converter.gson)
+    implementation(libs.eventbus)
+    implementation(libs.gson)
+    implementation(libs.java.websocket)
+    implementation(libs.logging.interceptor)
     implementation(libs.material)
-
     implementation(libs.okhttp)
     implementation(libs.retrofit)
-    implementation(libs.java.websocket)
-
-    implementation(libs.gson)
-    implementation(libs.converter.gson)
+    implementation(libs.rxandroid)
     implementation(libs.rxjava)
+    implementation(libs.timber)
 
-    testImplementation(libs.mockito.kotlin)
-    testImplementation(libs.mockito.core)
     testImplementation(libs.junit)
+    testImplementation(libs.mockito.core)
+    testImplementation(libs.mockito.kotlin)
 
-    androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.junit)
 }

@@ -1,17 +1,17 @@
-package com.imi.dolphin.livechat.feature.auth.helper
+package com.imi.dolphin.livechat.internal.helper
 
 import android.util.Base64
-import com.imi.dolphin.livechat.DolphinLiveChat
+import com.imi.dolphin.livechat.data.DolphinCore
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import kotlin.experimental.and
 
-object AuthHelper {
-    fun generateBasicToken(): String {
+internal object AuthHelper {
+    fun generateBasicToken(dolphinCore: DolphinCore): String {
         return generateBasicToken(
-            clientId = DolphinLiveChat.dolphinCore.clientId,
-            clientSecret = DolphinLiveChat.dolphinCore.clientSecret
+            clientId = dolphinCore.clientId,
+            clientSecret = dolphinCore.clientSecret
         )
     }
 
@@ -21,16 +21,15 @@ object AuthHelper {
         return Base64.encodeToString(data, Base64.DEFAULT)
     }
 
-
-    fun String.generateMD5(value: String): String {
+    fun String.generateMD5(): String {
         val sb = StringBuilder()
 
         try {
             val md = MessageDigest.getInstance("MD5")
-            md.update(value.toByteArray())
+            md.update(this.toByteArray())
             val digest = md.digest()
             for (b in digest) {
-                sb.append(String.format("%02x", b and  0xff.toByte()))
+                sb.append(String.format("%02x", b and 0xff.toByte()))
             }
         } catch (e: NoSuchAlgorithmException) {
             e.printStackTrace()

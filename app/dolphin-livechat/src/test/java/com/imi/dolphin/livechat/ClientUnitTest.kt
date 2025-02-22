@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat
 
-import com.imi.dolphin.livechat.client.HttpClient
 import org.junit.Test
 import org.junit.Assert.*
 import org.mockito.Mockito.*

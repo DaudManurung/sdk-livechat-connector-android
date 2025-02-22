@@ -1,0 +1,43 @@
+package com.imi.dolphin.livechat.internal.chat.data
+
+import com.google.gson.annotations.SerializedName
+
+data class DolphinTicket(
+    @SerializedName("id") val id: String,
+    @SerializedName("createdDate") val createdDate: Long,
+    @SerializedName("answer") val answer: Boolean,
+    @SerializedName("assignedAgent") val assignedAgent: String,
+    @SerializedName("audioLink") val audioLink: String?,
+    @SerializedName("botId") val botId: String?,
+    @SerializedName("contactId") val contactId: String?,
+    @SerializedName("documentLink") val documentLink: String?,
+    @SerializedName("document") val document: List<String>?,
+    @SerializedName("errorCode") val errorCode: String?,
+    @SerializedName("errorMessage") val errorMessage: String?,
+    @SerializedName("errorShown") val errorShown: Boolean,
+    @SerializedName("incoming") val incoming: Boolean,
+    @SerializedName("mention") val mention: Boolean,
+    @SerializedName("messageLabel") val messageLabel: String?,
+    @SerializedName("message") val message: String?,
+    @SerializedName("messageHtml") val messageHtml: String?,
+    @SerializedName("messageId") val messageId: String?,
+    @SerializedName("phone") val phone: String?,
+    @SerializedName("pictureLink") val pictureLink: String?,
+    @SerializedName("profileLink") val profileLink: String?,
+    @SerializedName("replyAgent") val replyAgent: String?,
+    @SerializedName("replyCc") val replyCc: String?,
+    @SerializedName("status") val status: String?,
+    @SerializedName("ticketNumber") val ticketNumber: String?,
+    @SerializedName("videoLink") val videoLink: String?,
+    @SerializedName("transactionId") val transactionId: String?,
+    @SerializedName("markRead") val markRead: Boolean,
+    @SerializedName("agentName") val agentName: String?,
+    @SerializedName("agentAvatar") val agentAvatar: String?,
+    @SerializedName("pictureUrl") val pictureUrl: String?,
+    @SerializedName("audioUrl") val audioUrl: String?,
+    @SerializedName("videoUrl") val videoUrl: String?,
+    @SerializedName("documentUrl") val documentUrl: String?,
+    @SerializedName("unreadMessages") val unreadMessages: Int,
+    @SerializedName("lastMessage") val lastMessage: String?,
+    @SerializedName("lastAnswer") val lastAnswer: Boolean
+)

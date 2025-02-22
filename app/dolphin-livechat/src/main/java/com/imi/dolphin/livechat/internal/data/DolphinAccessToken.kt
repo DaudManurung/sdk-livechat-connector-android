@@ -1,7 +1,6 @@
-package com.imi.dolphin.livechat.feature.auth.data
+package com.imi.dolphin.livechat.internal.data
 
 import androidx.annotation.RestrictTo
-import com.google.gson.annotations.*
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 data class DolphinAccessToken(

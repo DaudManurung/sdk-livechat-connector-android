@@ -1,4 +1,4 @@
-package com.imi.dolphin.livechat.feature.chat.data
+package com.imi.dolphin.livechat.data
 
 import android.os.Parcel
 import android.os.Parcelable
