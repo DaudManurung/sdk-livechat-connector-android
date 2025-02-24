@@ -37,14 +37,16 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.converter.gson)
     implementation(libs.eventbus)
-    implementation(libs.gson)
+    // implementation(libs.gson)
     implementation(libs.java.websocket)
     implementation(libs.logging.interceptor)
     implementation(libs.material)
     implementation(libs.okhttp)
     implementation(libs.retrofit)
     implementation(libs.rxandroid)
-    implementation(libs.rxjava)
+    // RxJava3
+    implementation(libs.adapter.rxjava3)
+    implementation(libs.rxjava3)
     implementation(libs.timber)
 
     testImplementation(libs.junit)

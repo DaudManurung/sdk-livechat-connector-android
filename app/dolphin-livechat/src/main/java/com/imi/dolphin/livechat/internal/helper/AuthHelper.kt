@@ -18,7 +18,7 @@ internal object AuthHelper {
     fun generateBasicToken(clientId: String, clientSecret: String): String {
         val data = "$clientId:$clientSecret".toByteArray(StandardCharsets.UTF_8)
 
-        return Base64.encodeToString(data, Base64.DEFAULT)
+        return Base64.encodeToString(data, Base64.NO_WRAP)
     }
 
     fun String.generateMD5(): String {

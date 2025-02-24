@@ -1,4 +1,4 @@
-package com.imi.dolphin.livechat.model
+package com.imi.dolphin.livechat
 
 import com.imi.dolphin.livechat.data.DolphinCore
 import com.imi.dolphin.livechat.data.DolphinProfile

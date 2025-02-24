@@ -2,7 +2,6 @@ package ua.naiksoftware.stomp.pathmatcher;
 
 import ua.naiksoftware.stomp.StompClient;
 import ua.naiksoftware.stomp.dto.StompHeader;
-import ua.naiksoftware.stomp.dto.StompHeader.*;
 import ua.naiksoftware.stomp.dto.StompMessage;
 
 public class SubscriptionPathMatcher implements PathMatcher {

@@ -11,9 +11,6 @@ import org.java_websocket.exceptions.InvalidDataException;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.ServerHandshake;
 
-import io.reactivex.rxjava3.annotations.Nullable;
-import ua.naiksoftware.stomp.dto.LifecycleEvent;
-
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -22,6 +19,9 @@ import java.util.TreeMap;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
+
+import io.reactivex.rxjava3.annotations.Nullable;
+import ua.naiksoftware.stomp.dto.LifecycleEvent;
 
 /**
  * Created by naik on 05.05.16.

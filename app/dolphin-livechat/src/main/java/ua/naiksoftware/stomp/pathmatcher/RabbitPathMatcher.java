@@ -1,9 +1,9 @@
 package ua.naiksoftware.stomp.pathmatcher;
 
+import java.util.ArrayList;
+
 import ua.naiksoftware.stomp.dto.StompHeader;
 import ua.naiksoftware.stomp.dto.StompMessage;
-
-import java.util.ArrayList;
 
 public class RabbitPathMatcher implements PathMatcher {
 

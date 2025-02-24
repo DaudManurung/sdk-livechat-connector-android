@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.internal.chat.connector
 
-import com.google.gson.Gson
 import com.imi.dolphin.livechat.data.DolphinCore
 import com.imi.dolphin.livechat.data.DolphinProfile
 import com.imi.dolphin.livechat.internal.chat.data.DolphinConnectEvent
@@ -14,6 +13,8 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 import timber.log.Timber
 import ua.naiksoftware.stomp.Stomp
 import ua.naiksoftware.stomp.StompClient
@@ -49,22 +50,25 @@ internal class ChatConnectorImpl(
     var isAccessTokenExpired : Boolean = false;
     lateinit var stompClient: StompClient
     var accessTokenModel: DolphinAccessToken? = null;
-    lateinit var compositeDisposable: CompositeDisposable
-    lateinit var retrofitClient: RetrofitClient
+
+    private var compositeDisposable: CompositeDisposable = CompositeDisposable()
+    var retrofitClient: RetrofitClient = RetrofitClient(httpUrl = dolphinCore.channelUrl)
 
     private val dolphinLiveChatApi: DolphinLiveChatApi =
         DolphinLiveChatApiImpl(dolphinCore = this.dolphinCore);
 
 
     @Throws(Exception::class)
+    @Subscribe(threadMode = ThreadMode.MAIN)
     override fun connect() {
-        if(accessTokenModel != null){
-            if(isAccessTokenExpired){
+
+        if (accessTokenModel != null) {
+            if (isAccessTokenExpired) {
                 getAccessToken();
             } else {
                 connectToStomp();
             }
-        } else{
+        } else {
             getAccessToken();
         }
     }

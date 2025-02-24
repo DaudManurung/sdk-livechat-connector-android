@@ -4,9 +4,14 @@ import com.google.gson.JsonElement
 import com.imi.dolphin.livechat.internal.chat.data.DolphinTicket
 import com.imi.dolphin.livechat.internal.data.DolphinAccessToken
 import io.reactivex.rxjava3.core.Single
-import retrofit2.http.*
+import retrofit2.http.FieldMap
+import retrofit2.http.FormUrlEncoded
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Query
 
-interface DolphinApiService {
+internal interface DolphinApiService {
     companion object {
         const val HEADER_ACCEPT_APPLICATION_JSON = "application/json"
     }
