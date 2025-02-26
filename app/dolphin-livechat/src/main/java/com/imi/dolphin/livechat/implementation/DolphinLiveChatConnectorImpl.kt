@@ -1,10 +1,10 @@
 package com.imi.dolphin.livechat.implementation
 
 import com.imi.dolphin.livechat.DolphinLiveChatConnector
-import com.imi.dolphin.livechat.data.DolphinCore
-import com.imi.dolphin.livechat.data.DolphinProfile
-import com.imi.dolphin.livechat.internal.chat.connector.ChatConnector
-import com.imi.dolphin.livechat.internal.chat.connector.ChatConnectorImpl
+import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.connector.ChatConnector
+import com.imi.dolphin.livechat.connector.ChatConnectorImpl
 
 internal class DolphinLiveChatConnectorImpl (
     val dolphinCore: DolphinCore,

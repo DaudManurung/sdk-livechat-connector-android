@@ -1,6 +1,6 @@
 package com.imi.dolphin.livechat
 
-import com.imi.dolphin.livechat.data.DolphinProfile
+import com.imi.dolphin.livechat.model.DolphinProfile
 
 interface DolphinLiveChatConnector {
 

@@ -1,11 +1,8 @@
 package com.imi.dolphin.livechat.implementation
 
 import com.imi.dolphin.livechat.DolphinLiveChat
-import com.imi.dolphin.livechat.data.DolphinCore
-import com.imi.dolphin.livechat.data.DolphinProfile
-import org.greenrobot.eventbus.EventBus
-import org.greenrobot.eventbus.Subscribe
-import org.greenrobot.eventbus.ThreadMode
+import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.DolphinProfile
 import timber.log.Timber
 
 internal class DolphinLiveChatImpl : DolphinLiveChat {

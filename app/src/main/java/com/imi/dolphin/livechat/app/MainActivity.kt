@@ -33,9 +33,9 @@ import androidx.compose.ui.unit.sp
 import com.imi.dolphin.livechat.DolphinLiveChat
 import com.imi.dolphin.livechat.DolphinLiveChatConnector
 import com.imi.dolphin.livechat.DolphinLiveChatFactory
-import com.imi.dolphin.livechat.data.DolphinCore
-import com.imi.dolphin.livechat.data.DolphinProfile
-import com.imi.dolphin.livechat.event.DolphinConnectEvent
+import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.model.event.DolphinConnectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
