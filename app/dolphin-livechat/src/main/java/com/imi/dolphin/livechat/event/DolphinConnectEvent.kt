@@ -1,4 +1,4 @@
-package com.imi.dolphin.livechat.internal.chat.data
+package com.imi.dolphin.livechat.event
 
 class DolphinConnectEvent(val status: ConnectStatus, message: String? = null) {
     var message: String? = message

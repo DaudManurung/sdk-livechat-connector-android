@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 24
+        minSdk = 26
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
@@ -47,6 +47,7 @@ dependencies {
     // RxJava3
     implementation(libs.adapter.rxjava3)
     implementation(libs.rxjava3)
+        implementation(libs.kotlin.reflect)
     implementation(libs.timber)
 
     testImplementation(libs.junit)

@@ -35,7 +35,7 @@ import com.imi.dolphin.livechat.DolphinLiveChatConnector
 import com.imi.dolphin.livechat.DolphinLiveChatFactory
 import com.imi.dolphin.livechat.data.DolphinCore
 import com.imi.dolphin.livechat.data.DolphinProfile
-import com.imi.dolphin.livechat.internal.chat.data.DolphinConnectEvent
+import com.imi.dolphin.livechat.event.DolphinConnectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
             email = "surya@mail.com",
             phoneNumber = "6281313403220",
             uid = "6ca09fbdcf784efab168c796dbf3115b",
-            customerId = ""
+            customerId = null
         )
 
 

@@ -10,7 +10,7 @@ internal data class DolphinAccessToken(
     @SerializedName("refresh_token")
     val refreshToken: String? = null,
     @SerializedName("expires_in")
-    val expiresIn: Int = 0,
+    val expiresIn: Long = 0,
     @SerializedName("scope")
     val scope: String? = null
 ) {
