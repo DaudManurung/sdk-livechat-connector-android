@@ -1,9 +1,12 @@
 package com.imi.dolphin.livechat.model
 
+import org.json.JSONArray
+
 data class DolphinProfile(
     val username: String?,
     val email: String,
     val phoneNumber: String?,
     val customerId: String?,
-    val uid: String?
+    val uid: String?,
+    val customVariableJsonArray : JSONArray?
 )

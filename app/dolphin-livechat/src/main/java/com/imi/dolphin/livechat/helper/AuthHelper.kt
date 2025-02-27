@@ -37,5 +37,4 @@ internal object AuthHelper {
 
         return sb.toString()
     }
-
 }

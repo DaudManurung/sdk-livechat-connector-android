@@ -18,8 +18,7 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             )
         }
     }
@@ -37,17 +36,16 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.converter.gson)
     implementation(libs.eventbus)
-    // implementation(libs.gson)
+    implementation(libs.jackson.module.kotlin)
     implementation(libs.java.websocket)
     implementation(libs.logging.interceptor)
     implementation(libs.material)
     implementation(libs.okhttp)
     implementation(libs.retrofit)
     implementation(libs.rxandroid)
-    // RxJava3
     implementation(libs.adapter.rxjava3)
     implementation(libs.rxjava3)
-        implementation(libs.kotlin.reflect)
+    implementation(libs.kotlin.reflect)
     implementation(libs.timber)
 
     testImplementation(libs.junit)

@@ -37,7 +37,7 @@ data class DolphinMessage(
     var latitude: Double? = null,
     var longitude: Double? = null,
     @Encrypt
-    var transactionId: String? = null,
+    var transactionId: String? = System.currentTimeMillis().toString(),
     var language: String? = null,
     var customVariables: String? = null
 ) {

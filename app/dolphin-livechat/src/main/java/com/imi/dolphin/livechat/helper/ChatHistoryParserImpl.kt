@@ -9,7 +9,7 @@ import java.util.Calendar
 
 internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: DolphinAccessToken) : BaseChatParser(dolphinCore, dolphinAccessToken),
     ChatHistoryParser {
-    override fun parseChatHistoryToChatMessageTicket(dolphinTickets: List<DolphinTicket>): List<DolphinChat> {
+    override fun convertTicketListToChatList(dolphinTickets: List<DolphinTicket>): List<DolphinChat> {
         val dolphinChatList: MutableList<DolphinChat> = ArrayList()
 
         for (ticket in dolphinTickets) {

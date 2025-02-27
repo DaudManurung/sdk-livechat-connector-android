@@ -25,7 +25,7 @@ internal interface DolphinApiService {
     ): Single<DolphinAccessToken>
 
     @GET("/webchat/conversation")
-    fun getChatHistory(
+    fun getConversation(
         @Query("token") token: String,
         @Query("access_token") accessToken: String,
         @Query("contactid") socialId: String

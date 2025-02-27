@@ -194,10 +194,10 @@ internal open class BaseChatParser(
     ): String {
         val mediaLinkJson = JSONObject(
             when (type) {
-                DolphinChat.Type.AUDIO -> ticket.audioLink ?: ""
-                DolphinChat.Type.DOCUMENT -> ticket.documentLink ?: ""
-                DolphinChat.Type.IMAGE -> ticket.pictureLink ?: ""
-                DolphinChat.Type.VIDEO -> ticket.videoLink ?: ""
+                DolphinChat.Type.AUDIO -> ticket.audioLink.orEmpty()
+                DolphinChat.Type.DOCUMENT -> ticket.documentLink.orEmpty()
+                DolphinChat.Type.IMAGE -> ticket.pictureLink.orEmpty()
+                DolphinChat.Type.VIDEO -> ticket.videoLink.orEmpty()
                 else -> ""
             }
         )

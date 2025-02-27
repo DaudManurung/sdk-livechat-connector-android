@@ -5,5 +5,5 @@ import com.imi.dolphin.livechat.model.DolphinTicket
 
 interface ChatHistoryParser {
 
-    fun parseChatHistoryToChatMessageTicket(dolphinTickets: List<DolphinTicket>): List<DolphinChat>
+    fun convertTicketListToChatList(dolphinTickets: List<DolphinTicket?>): List<DolphinChat?>
 }

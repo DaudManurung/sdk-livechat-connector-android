@@ -1,22 +1,19 @@
 package com.imi.dolphin.livechat.helper
 
-import com.imi.dolphin.livechat.model.DolphinCore
-import com.imi.dolphin.livechat.model.ButtonCarousel
-import com.imi.dolphin.livechat.model.DolphinAgent
-import com.imi.dolphin.livechat.model.DolphinChat
-import com.imi.dolphin.livechat.model.DolphinMessage
-import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
+import com.imi.dolphin.livechat.model.ButtonCarousel
 import com.imi.dolphin.livechat.model.DolphinAccessToken
+import com.imi.dolphin.livechat.model.DolphinChat
+import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.DolphinMessage
+import com.imi.dolphin.livechat.model.DolphinTicket
+import com.imi.dolphin.livechat.model.QuickReply
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.Date
 
-
 internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: DolphinAccessToken) :
-    BaseChatParser(dolphinCore, dolphinAccessToken ), ChatParser {
-
-
+    BaseChatParser(dolphinCore, dolphinAccessToken), ChatParser {
 
 
     override fun parseTextMessage(message: DolphinMessage): DolphinChat {
@@ -76,7 +73,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
                     carousel.pictureLink =
                         `object`.getString(
                             CONSTANT_PICTURE_LINK
-                    )
+                        )
                 } else {
                     carousel.pictureLink = ""
                 }
@@ -100,7 +97,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
         )
         val quickReplies: MutableList<QuickReply> = ArrayList()
 
-        buildQuickReplyListFromMessage(message.message?:"", dolphinChat)
+        buildQuickReplyListFromMessage(message.message ?: "", dolphinChat)
 
         return dolphinChat
     }
