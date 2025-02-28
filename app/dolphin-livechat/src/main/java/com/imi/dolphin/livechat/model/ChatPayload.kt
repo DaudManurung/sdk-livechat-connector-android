@@ -2,7 +2,7 @@ package com.imi.dolphin.livechat.model
 
 import com.imi.dolphin.livechat.model.annotation.Encrypt
 
-data class DolphinMessage(
+data class ChatPayload(
     @Encrypt
     var agent: String? = null,
     @Encrypt
@@ -14,7 +14,7 @@ data class DolphinMessage(
     @Encrypt
     var message: String? = null,
     @Encrypt
-    var token: String? = null,
+    val token: String? = null,
     @Encrypt
     var sessionId: String? = null,
     var inbound: Boolean = false,

@@ -22,7 +22,7 @@ internal class DolphinLiveChatImpl : DolphinLiveChat {
     }
 
 
-    override fun getConnector(dolphinProfile: DolphinProfile) : DolphinLiveChatConnectorImpl {
-        return DolphinLiveChatConnectorImpl(dolphinCore = this.dolphinCore ,dolphinProfile = dolphinProfile);
+    override fun getConnector(dolphinProfile: DolphinProfile) : com.imi.dolphin.livechat.contract.ChatConnector {
+        return ChatConnector(dolphinCore = this.dolphinCore ,dolphinProfile = dolphinProfile);
     }
 }

@@ -2,8 +2,8 @@ package com.imi.dolphin.livechat.helper
 
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.ButtonCarousel
-import com.imi.dolphin.livechat.model.DolphinChat
-import com.imi.dolphin.livechat.model.DolphinMessage
+import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.DolphinAccessToken
@@ -79,7 +79,7 @@ internal open class BaseChatParser(
         return pictureLink
     }
 
-    fun buildQuickReplyListFromMessage(message: String, dolphinChat: DolphinChat) {
+    fun buildQuickReplyListFromMessage(message: String, chat: Chat) {
         val quickReplies: MutableList<QuickReply> = ArrayList()
 
         var prefix = message.lastIndexOf("replies:")
@@ -94,17 +94,17 @@ internal open class BaseChatParser(
                 quickReplies.add(QuickReply(quickReply[0], quickReply[1]))
             } else {
                 prefix = replyText.lastIndexOf("title=")
-                dolphinChat.text = replyText.substring(prefix + 6)
-                if (dolphinChat.text!!.startsWith("=")) {
-                    dolphinChat.text = replyText.substring(1)
+                chat.text = replyText.substring(prefix + 6)
+                if (chat.text!!.startsWith("=")) {
+                    chat.text = replyText.substring(1)
                 }
             }
         }
 
-        dolphinChat.quickReplyList = quickReplies
+        chat.quickReplyList = quickReplies
     }
 
-    fun buildButtonCarouselListFromMessage(message: String, dolphinChat: DolphinChat) {
+    fun buildButtonCarouselListFromMessage(message: String, chat: Chat) {
         val dolphinCarousels: MutableList<ButtonCarousel> = ArrayList()
 
         try {
@@ -120,7 +120,7 @@ internal open class BaseChatParser(
                     ) {
                         `object`.optString(CONSTANT_ID)
                     } else {
-                        dolphinChat.id.generateMD5()
+                        chat.id.generateMD5()
                     }
                 }
 
@@ -140,7 +140,7 @@ internal open class BaseChatParser(
                 dolphinCarousels.add(carousel)
             }
 
-            dolphinChat.buttonCarouselList = dolphinCarousels
+            chat.buttonCarouselList = dolphinCarousels
 
         } catch (e: JSONException) {
             Timber.logThis().e(e)
@@ -148,8 +148,8 @@ internal open class BaseChatParser(
 
     }
 
-    open fun parseMedia(message: DolphinMessage, type: DolphinChat.Type): DolphinChat {
-        val dolphinChat = DolphinChat(
+    open fun parseMedia(message: ChatPayload, type: Chat.Type): Chat {
+        val chat = Chat(
             id = message.transactionId ?: System.currentTimeMillis().toString(),
             answer = message.outbound,
             type = type,
@@ -167,37 +167,37 @@ internal open class BaseChatParser(
                     message.attUrl!!
                 }
 
-            dolphinChat.mediaLink = mediaLink
+            chat.mediaLink = mediaLink
         }
 
-        if (!message.outbound) dolphinChat.state = DolphinChat.State.SENDING
-        dolphinChat.dolphinAgent = convertMessageToAgent(message)
+        if (!message.outbound) chat.state = Chat.State.SENDING
+        chat.dolphinAgent = convertMessageToAgent(message)
 
-        return dolphinChat
+        return chat
     }
 
-    fun parseMediaFromTicket(ticket: DolphinTicket, type: DolphinChat.Type): DolphinChat {
+    fun parseMediaFromTicket(ticket: DolphinTicket, type: Chat.Type): Chat {
         val createdAt = Date(ticket.createdDate)
 
-        val dolphinChat = DolphinChat(
+        val chat = Chat(
             answer = ticket.answer,
             type = type,
             createdAt = createdAt,
             mediaLink = getChatImageMediaLink(ticket, type)
         )
 
-        return dolphinChat
+        return chat
     }
 
     private fun getChatImageMediaLink(
-        ticket: DolphinTicket, type: DolphinChat.Type
+        ticket: DolphinTicket, type: Chat.Type
     ): String {
         val mediaLinkJson = JSONObject(
             when (type) {
-                DolphinChat.Type.AUDIO -> ticket.audioLink.orEmpty()
-                DolphinChat.Type.DOCUMENT -> ticket.documentLink.orEmpty()
-                DolphinChat.Type.IMAGE -> ticket.pictureLink.orEmpty()
-                DolphinChat.Type.VIDEO -> ticket.videoLink.orEmpty()
+                Chat.Type.AUDIO -> ticket.audioLink.orEmpty()
+                Chat.Type.DOCUMENT -> ticket.documentLink.orEmpty()
+                Chat.Type.IMAGE -> ticket.pictureLink.orEmpty()
+                Chat.Type.VIDEO -> ticket.videoLink.orEmpty()
                 else -> ""
             }
         )
@@ -209,7 +209,7 @@ internal open class BaseChatParser(
 
             if (ticket.answer) {
                 when (type) {
-                    DolphinChat.Type.IMAGE -> {
+                    Chat.Type.IMAGE -> {
                         when {
                             filename.matches(Regex("^http")) -> filename
                             mediaLinkJson.optString("bucket") == MEDIA_IMAGES_BUTTON -> "$baseUrl$WEBCHAT_OUT_BUTTON$filename$accessToken"
@@ -217,15 +217,15 @@ internal open class BaseChatParser(
                         }
                     }
 
-                    DolphinChat.Type.AUDIO, DolphinChat.Type.DOCUMENT, DolphinChat.Type.VIDEO -> "$baseUrl$WEBCHAT_OUT_BUTTON$filename$accessToken"
+                    Chat.Type.AUDIO, Chat.Type.DOCUMENT, Chat.Type.VIDEO -> "$baseUrl$WEBCHAT_OUT_BUTTON$filename$accessToken"
                     else -> ""
                 }
             } else {
                 val mediaPath = when (type) {
-                    DolphinChat.Type.AUDIO -> WEBCHAT_IN_AUDIO
-                    DolphinChat.Type.DOCUMENT -> WEBCHAT_IN_DOCUMENT
-                    DolphinChat.Type.IMAGE -> WEBCHAT_IN_IMAGE
-                    DolphinChat.Type.VIDEO -> WEBCHAT_IN_VIDEO
+                    Chat.Type.AUDIO -> WEBCHAT_IN_AUDIO
+                    Chat.Type.DOCUMENT -> WEBCHAT_IN_DOCUMENT
+                    Chat.Type.IMAGE -> WEBCHAT_IN_IMAGE
+                    Chat.Type.VIDEO -> WEBCHAT_IN_VIDEO
                     else -> ""
                 }
                 "$baseUrl$mediaPath$filename$accessToken"
@@ -236,7 +236,7 @@ internal open class BaseChatParser(
         }
     }
 
-    fun convertMessageToAgent(message: DolphinMessage): DolphinAgent {
+    fun convertMessageToAgent(message: ChatPayload): DolphinAgent {
         val agent = DolphinAgent()
 
         agent.userId = if (!agent.userId.isNullOrEmpty()) message.agent else "bot"

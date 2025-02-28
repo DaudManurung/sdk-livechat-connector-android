@@ -2,7 +2,7 @@ package com.imi.dolphin.livechat.model
 
 import java.util.Date
 
-data class DolphinChat(
+data class Chat(
     var id: String = System.currentTimeMillis().toString(),
     var answer: Boolean = false,
     var text: String? = null,
@@ -13,7 +13,7 @@ data class DolphinChat(
     var dolphinAgent: DolphinAgent? = null,
     var buttonCarouselList : List<ButtonCarousel>? = null,
     var quickReplyList: List<QuickReply>? = null,
-) : Comparable<DolphinChat> {
+) : Comparable<Chat> {
 
     enum class State {
         SENT, SENDING, READ, FAILED
@@ -23,7 +23,7 @@ data class DolphinChat(
         QUICK_REPLY, BUTTON_CAROUSEL, TEXT, IMAGE, DOCUMENT, AUDIO, VIDEO
     }
 
-    override fun compareTo(other: DolphinChat): Int {
+    override fun compareTo(other: Chat): Int {
         return this.createdAt.compareTo(other.createdAt)
     }
 }

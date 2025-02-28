@@ -1,5 +1,6 @@
 package com.imi.dolphin.livechat
 
+import com.imi.dolphin.livechat.contract.ChatConnector
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 
@@ -7,6 +8,6 @@ interface DolphinLiveChat {
 
     fun init(dolphinCore : DolphinCore)
 
-    fun getConnector(dolphinProfile: DolphinProfile) : DolphinLiveChatConnector
+    fun getConnector(dolphinProfile: DolphinProfile) : ChatConnector
 
 }

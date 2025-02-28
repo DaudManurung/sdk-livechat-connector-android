@@ -1,15 +1,21 @@
 package com.imi.dolphin.livechat.client
 
 import com.google.gson.JsonElement
-import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.DolphinAccessToken
+import com.imi.dolphin.livechat.model.DolphinTicket
 import io.reactivex.rxjava3.core.Single
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Query
+
 
 internal interface DolphinApiService {
     companion object {
@@ -37,4 +43,14 @@ internal interface DolphinApiService {
         @FieldMap data: Map<String, String>,
         @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
     ): Single<JsonElement>
+
+    @Multipart
+    @POST("/webchat/upload")
+    fun sendFile(
+        @Header("Authorization") auth: String?,
+        @Part file: MultipartBody.Part?,
+        @Part("sessionId") sessionId: RequestBody?,
+        @Part("token") token: RequestBody?,
+        @Part("access_token") accessToken: RequestBody?
+    ): Single<ResponseBody>
 }

@@ -1,7 +1,7 @@
 package com.imi.dolphin.livechat.helper
 
 import com.imi.dolphin.livechat.model.DolphinCore
-import com.imi.dolphin.livechat.model.DolphinChat
+import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import java.util.Calendar
@@ -9,88 +9,88 @@ import java.util.Calendar
 
 internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: DolphinAccessToken) : BaseChatParser(dolphinCore, dolphinAccessToken),
     ChatHistoryParser {
-    override fun convertTicketListToChatList(dolphinTickets: List<DolphinTicket>): List<DolphinChat> {
-        val dolphinChatList: MutableList<DolphinChat> = ArrayList()
+    override fun convertTicketListToChatList(dolphinTickets: List<DolphinTicket>): List<Chat> {
+        val chatList: MutableList<Chat> = ArrayList()
 
         for (ticket in dolphinTickets) {
             var dataValid = true
-            var dolphinChat: DolphinChat = DolphinChat()
+            var chat: Chat = Chat()
 
             ticket.message?.takeIf { it.isNotEmpty() }?.let { message ->
-                dolphinChat = when {
+                chat = when {
                     message.matches(regexQuickReply) -> parseChatHistoryQuickReply(ticket)
                     message.matches(regexButtonCarousel) -> parseHistoryButtonCarousel(ticket)
                     message != dolphinCore.triggerMenu || dolphinCore.showTriggerMenu -> parseHistoryChatText(ticket)
                     else -> {
                         dataValid = false
-                        DolphinChat()
+                        Chat()
                     }
                 }
             } ?: run {
                 getTicketMediaType(ticket)?.let { mediaType ->
-                    dolphinChat = parseMediaFromTicket(ticket, mediaType)
+                    chat = parseMediaFromTicket(ticket, mediaType)
                 } ?: run {
                     dataValid = false
                 }
             }
 
             if (dataValid) {
-                dolphinChat.state = DolphinChat.State.SENT
-                dolphinChatList.add(dolphinChat)
+                chat.state = Chat.State.SENT
+                chatList.add(chat)
             }
 
         }
 
-        dolphinChatList.sort()
-        return dolphinChatList
+        chatList.sort()
+        return chatList
     }
 
-    private fun parseHistoryChatText(ticket: DolphinTicket): DolphinChat {
+    private fun parseHistoryChatText(ticket: DolphinTicket): Chat {
         val cal = Calendar.getInstance()
         cal.timeInMillis = ticket.createdDate
-        return DolphinChat(
+        return Chat(
             ticket.transactionId!!,
             ticket.answer,
             ticket.message,
-            DolphinChat.Type.TEXT,
+            Chat.Type.TEXT,
         )
     }
 
-    private fun parseChatHistoryQuickReply(dolphinTicket: DolphinTicket): DolphinChat {
+    private fun parseChatHistoryQuickReply(dolphinTicket: DolphinTicket): Chat {
         val cal = Calendar.getInstance()
         cal.setTimeInMillis(dolphinTicket.createdDate)
-        val dolphinChat = DolphinChat(
+        val chat = Chat(
             answer = true,
-            type = DolphinChat.Type.QUICK_REPLY,
+            type = Chat.Type.QUICK_REPLY,
         )
 
-        buildQuickReplyListFromMessage(dolphinTicket.message ?: "", dolphinChat)
+        buildQuickReplyListFromMessage(dolphinTicket.message ?: "", chat)
 
-        return dolphinChat
+        return chat
     }
 
-    private fun parseHistoryButtonCarousel(dolphinTicket: DolphinTicket): DolphinChat {
+    private fun parseHistoryButtonCarousel(dolphinTicket: DolphinTicket): Chat {
         val cal = Calendar.getInstance()
         cal.timeInMillis = dolphinTicket.createdDate
-        val dolphinChat = DolphinChat(
+        val chat = Chat(
             answer = true,
-            type = DolphinChat.Type.BUTTON_CAROUSEL,
+            type = Chat.Type.BUTTON_CAROUSEL,
         )
 
         buildButtonCarouselListFromMessage(
             dolphinTicket.message!!.replace("'", "\"").replace("\"{", "{").replace("}\"", "}")
-                .replace("\"[", "[").replace("]\"", "]"), dolphinChat
+                .replace("\"[", "[").replace("]\"", "]"), chat
         )
 
-        return dolphinChat
+        return chat
     }
 
-    private fun getTicketMediaType(ticket: DolphinTicket): DolphinChat.Type? {
+    private fun getTicketMediaType(ticket: DolphinTicket): Chat.Type? {
         return when {
-            !ticket.audioLink.isNullOrEmpty() -> DolphinChat.Type.AUDIO
-            !ticket.documentLink.isNullOrEmpty() -> DolphinChat.Type.DOCUMENT
-            !ticket.pictureLink.isNullOrEmpty() -> DolphinChat.Type.IMAGE
-            !ticket.videoLink.isNullOrEmpty() -> DolphinChat.Type.VIDEO
+            !ticket.audioLink.isNullOrEmpty() -> Chat.Type.AUDIO
+            !ticket.documentLink.isNullOrEmpty() -> Chat.Type.DOCUMENT
+            !ticket.pictureLink.isNullOrEmpty() -> Chat.Type.IMAGE
+            !ticket.videoLink.isNullOrEmpty() -> Chat.Type.VIDEO
             else -> null
         }
     }

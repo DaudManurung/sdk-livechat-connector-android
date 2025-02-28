@@ -1,6 +1,6 @@
 package com.imi.dolphin.livechat.helper
 
-import com.imi.dolphin.livechat.model.DolphinMessage
+import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.annotation.Encrypt
 import java.security.SecureRandom
 import java.util.Base64
@@ -18,7 +18,7 @@ internal object DolphinMessageChiper {
     private const val IV_SIZE = 16
     private const val SALT_SIZE = 16
 
-    fun encryptMessage(message: DolphinMessage, key: String): DolphinMessage {
+    fun encryptMessage(message: ChatPayload, key: String): ChatPayload {
         require(key.isNotEmpty()) { "Encryption key cannot be empty" }
 
         val encryptedMessage = message.copy() // Clone instead of modifying input
@@ -37,7 +37,7 @@ internal object DolphinMessageChiper {
         return encryptedMessage
     }
 
-    fun decryptMessage(msgToDecrypt: DolphinMessage?, key: String?): DolphinMessage {
+    fun decryptMessage(msgToDecrypt: ChatPayload?, key: String?): ChatPayload {
         requireNotNull(msgToDecrypt) { "Message cannot be null" }
         require(!key.isNullOrEmpty()) { "Decryption key cannot be null or empty" }
         require(!msgToDecrypt.iv.isNullOrEmpty() && !msgToDecrypt.salt.isNullOrEmpty()) { "IV and Salt are required for decryption" }
@@ -51,9 +51,9 @@ internal object DolphinMessageChiper {
         return decryptedMessage
     }
 
-    private inline fun processMessageProperties(message: DolphinMessage, transform: (KMutableProperty1<DolphinMessage, String?>, String) -> String) {
-        DolphinMessage::class.memberProperties
-            .filterIsInstance<KMutableProperty1<DolphinMessage, String?>>()
+    private inline fun processMessageProperties(message: ChatPayload, transform: (KMutableProperty1<ChatPayload, String?>, String) -> String) {
+        ChatPayload::class.memberProperties
+            .filterIsInstance<KMutableProperty1<ChatPayload, String?>>()
             .filter { it.findAnnotation<Encrypt>() != null }
             .forEach { prop ->
                 prop.isAccessible = true

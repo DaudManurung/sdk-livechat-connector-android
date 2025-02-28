@@ -1,8 +1,8 @@
 package com.imi.dolphin.livechat.helper
 
 
-import com.imi.dolphin.livechat.model.event.DolphinChatEvent
-import com.imi.dolphin.livechat.model.event.DolphinConnectEvent
+import com.imi.dolphin.livechat.model.event.ChatEvent
+import com.imi.dolphin.livechat.model.event.ConnectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -17,13 +17,13 @@ class DolphinEventPrinter : Timber.Tree() {
 
     // Handle events and log them
     @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onEvent(event: DolphinConnectEvent) {
+    fun onEvent(event: ConnectEvent) {
         Timber.d("Event received: ${event.message}")
     }
 
     // Handle events and log them
     @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onEventChat(event: DolphinChatEvent) {
+    fun onEventChat(event: ChatEvent) {
         Timber.d("Event chat received: ${event.chatId}")
     }
 

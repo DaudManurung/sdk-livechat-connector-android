@@ -33,9 +33,10 @@ import androidx.compose.ui.unit.sp
 import com.imi.dolphin.livechat.DolphinLiveChat
 import com.imi.dolphin.livechat.DolphinLiveChatConnector
 import com.imi.dolphin.livechat.DolphinLiveChatFactory
+import com.imi.dolphin.livechat.contract.ChatConnector
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
-import com.imi.dolphin.livechat.model.event.DolphinConnectEvent
+import com.imi.dolphin.livechat.model.event.ConnectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -66,15 +67,14 @@ class MainActivity : ComponentActivity() {
             email = "surya@mail.com",
             phoneNumber = "6281313403220",
             uid = "6ca09fbdcf784efab168c796dbf3115b",
-            customerId = null
         )
 
 
-        val dolphinLiveChatConnector : DolphinLiveChatConnector = dolphinLiveChat.getConnector(
+        val dolphinLiveChatConnector : ChatConnector = dolphinLiveChat.getConnector(
             dolphinProfile = dolphinProfile
         )
 
-        dolphinLiveChatConnector.connect(dolphinProfile)
+        dolphinLiveChatConnector.connect()
 
 
 
@@ -88,13 +88,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
-    fun onMessageEvent(event: DolphinConnectEvent) {
+    fun onMessageEvent(event: ConnectEvent) {
         Log.d("EventBus", "Received event: ${event.message}")
     }
 
 
     @Composable
-    fun MyButton(dolphinLiveChatConnector: DolphinLiveChatConnector, dolphinProfile: DolphinProfile) {
+    fun MyButton(dolphinLiveChatConnector: ChatConnector, dolphinProfile: DolphinProfile) {
         Column (
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
 
             Button(
                 onClick = {
-                    dolphinLiveChatConnector.connect(dolphinProfile)
+                    dolphinLiveChatConnector.connect()
 
                 },
                 modifier = Modifier.padding(16.dp),

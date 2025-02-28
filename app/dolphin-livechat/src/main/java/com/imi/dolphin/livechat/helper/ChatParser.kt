@@ -1,15 +1,15 @@
 package com.imi.dolphin.livechat.helper
 
-import com.imi.dolphin.livechat.model.DolphinChat
-import com.imi.dolphin.livechat.model.DolphinMessage
+import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.ChatPayload
 
 internal interface ChatParser {
-    fun parseTextMessage(message: DolphinMessage) : DolphinChat
+    fun parseTextMessage(message: ChatPayload) : Chat
 
-    fun parseMedia(message: DolphinMessage, type : DolphinChat.Type) : DolphinChat
+    fun parseMedia(message: ChatPayload, type : Chat.Type) : Chat
 
-    fun parseButtonCarousel(message: DolphinMessage) : DolphinChat
+    fun parseButtonCarousel(message: ChatPayload) : Chat
 
-    fun parseQuickReply(message: DolphinMessage) : DolphinChat
+    fun parseQuickReply(message: ChatPayload) : Chat
 
 }
