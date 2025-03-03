@@ -22,14 +22,6 @@ internal interface DolphinApiService {
         const val HEADER_ACCEPT_APPLICATION_JSON = "application/json"
     }
 
-    @POST("/oauth/token")
-    @FormUrlEncoded
-    fun getToken(
-        @FieldMap data: Map<String, String>,
-        @Header("Authorization") auth: String,
-        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
-    ): Single<DolphinAccessToken>
-
     @GET("/webchat/conversation")
     fun getConversation(
         @Query("token") token: String,
@@ -44,6 +36,23 @@ internal interface DolphinApiService {
         @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
     ): Single<JsonElement>
 
+    @POST("/oauth/token")
+    @FormUrlEncoded
+    fun getToken(
+        @FieldMap data: Map<String, String>,
+        @Header("Authorization") auth: String,
+        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
+    ): Single<DolphinAccessToken>
+
+    @GET("/uid")
+    fun getUid(
+        @Query("name") name: String,
+        @Query("phone") phone: String,
+        @Query("email") email: String,
+        @Query("customerId") customerId : String?,
+        @Query("generatedUID") generatedUid : String?,
+    ): Single<String>
+
     @Multipart
     @POST("/webchat/upload")
     fun sendFile(
@@ -53,4 +62,5 @@ internal interface DolphinApiService {
         @Part("token") token: RequestBody?,
         @Part("access_token") accessToken: RequestBody?
     ): Single<ResponseBody>
+
 }

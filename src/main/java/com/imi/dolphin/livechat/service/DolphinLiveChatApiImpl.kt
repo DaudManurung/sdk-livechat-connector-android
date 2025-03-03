@@ -106,6 +106,12 @@ internal class DolphinLiveChatApiImpl(
         }
     }
 
+    override fun getUid(name : String, phoneNumber : String, email: String, customerId : String?, generatedUid : String?) : Single<String> {
+        return apiService.getUid(
+            name, phoneNumber, email, customerId, generatedUid
+        )
+    }
+
     override fun sendFile(file : File, type : Chat.Type, sessionId : String, sessionToken : String, accessToken: String) : Single<ResponseBody> {
         val contentType = when (type) {
             Chat.Type.AUDIO -> "audio/*".toMediaType()

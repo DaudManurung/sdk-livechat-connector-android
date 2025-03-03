@@ -2,6 +2,7 @@ package com.imi.dolphin.livechat.implementation
 
 import com.google.gson.Gson
 import com.imi.dolphin.livechat.connector.BaseChatConnector
+import com.imi.dolphin.livechat.helper.AuthHelper
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.helper.ChatHistoryParserImpl
@@ -62,7 +63,8 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
     private lateinit var stompClient: StompClient
     private var sessionId : String = ""
-    private lateinit var sessionToken: String
+    private var sessionToken: String = AuthHelper.generateBasicToken(dolphinCore)
+    private var sessionUid : String = ""
 
     fun disconnect() {
         compositeDisposable.dispose()
@@ -82,8 +84,31 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         if (dolphinAccessToken.isTokenExpired()) {
             getAccessToken();
         } else {
-            connectToStomp();
+            if (sessionUid.isNotEmpty()) {
+                connectToStomp();
+            } else {
+                populateSessionUid()
+            }
+
         }
+    }
+
+    private fun populateSessionUid() {
+        compositeDisposable.add(
+            dolphinLiveChatApi.getUid(dolphinProfile.username, dolphinProfile.phoneNumber, dolphinProfile.email).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ data ->
+                    sessionUid = data
+                    connectToStomp()
+                }, { error ->
+                    Timber.logThis().e(error)
+                    EventBus.getDefault().post(
+                        ConnectEvent(
+                            error.message,
+                            ConnectEvent.Status.FAILED
+                        )
+                    )
+                })
+        )
     }
 
     private fun connectToStomp() {
@@ -108,7 +133,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
     private fun buildStompHeader(): MutableList<StompHeader> {
         return mutableListOf(
-            StompHeader(CONSTANT_UID, dolphinProfile.uid),
+            StompHeader(CONSTANT_UID, sessionUid),
             StompHeader(CONSTANT_CUSTOMER_ID, dolphinProfile.customerId),
             StompHeader(CONSTANT_NAME, dolphinProfile.username),
             StompHeader(CONSTANT_EMAIL, dolphinProfile.email),
