@@ -24,8 +24,8 @@ internal interface DolphinLiveChatApi {
         name: String,
         phoneNumber: String,
         email: String,
-        customerId: String? = null,
-        generatedUid: String? = null
+        customerId: String = "",
+        generatedUid: String = ""
     ): Single<String>
 
     fun sendFile(

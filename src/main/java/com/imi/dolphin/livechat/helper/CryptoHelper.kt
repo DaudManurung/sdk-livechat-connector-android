@@ -2,8 +2,9 @@ package com.imi.dolphin.livechat.helper
 
 import android.util.Base64
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
-import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.helper.DolphinMessageChiper.encodeToString
 import timber.log.Timber
+import java.nio.charset.StandardCharsets
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.IvParameterSpec
@@ -16,10 +17,16 @@ internal object CryptoHelper {
     }
 
     fun Timber.Forest.logThis(): Timber.Tree {
-        return Timber.tag(Thread.currentThread().stackTrace[2].methodName)
+        return tag(Thread.currentThread().stackTrace[2].methodName)
     }
 
-    private fun performAESCrypto(iv : String, salt: String, key: String, value: String, action : Int) : String {
+    private fun performAESCrypto(
+        iv: String,
+        salt: String,
+        key: String,
+        value: String,
+        action: Int
+    ): String {
         return try {
             val passphrase = key.generateMD5()
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
@@ -30,14 +37,19 @@ internal object CryptoHelper {
                 init(action, secretKey, IvParameterSpec(iv.decodeBase64()))
             }
 
-            String(cipher.doFinal(value.decodeBase64()))
+            when (action) {
+                Cipher.ENCRYPT_MODE -> cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+                    .encodeToString()
+                Cipher.DECRYPT_MODE -> String(cipher.doFinal(value.decodeBase64()))
+                else -> value
+            }
         } catch (e: Exception) {
-            Timber.logThis().e(e, "Decryption failed")
+            Timber.e(e, "Decryption failed on key: $key, value: $value")
             value // Return original value in case of failure
         }
     }
 
-    fun encryptMessage(iv : String, salt: String, key: String, value: String) : String {
+    fun encryptMessage(iv: String, salt: String, key: String, value: String): String {
         return performAESCrypto(iv, salt, key, value, Cipher.ENCRYPT_MODE)
     }
 
@@ -45,7 +57,7 @@ internal object CryptoHelper {
         return performAESCrypto(iv, salt, key, value, Cipher.DECRYPT_MODE)
     }
 
-    fun generateCipherKey(clientSecret : String, token : String) : String {
+    fun generateCipherKey(clientSecret: String, token: String): String {
         return "$clientSecret$token".generateMD5()
     }
 

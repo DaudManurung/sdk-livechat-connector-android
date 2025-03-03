@@ -106,10 +106,10 @@ internal class DolphinLiveChatApiImpl(
         }
     }
 
-    override fun getUid(name : String, phoneNumber : String, email: String, customerId : String?, generatedUid : String?) : Single<String> {
+    override fun getUid(name : String, phoneNumber : String, email: String, customerId : String, generatedUid : String) : Single<String> {
         return apiService.getUid(
             name, phoneNumber, email, customerId, generatedUid
-        )
+        ).map { responseBody -> responseBody.string()  }
     }
 
     override fun sendFile(file : File, type : Chat.Type, sessionId : String, sessionToken : String, accessToken: String) : Single<ResponseBody> {

@@ -28,7 +28,7 @@ data class ChatPayload(
     var attFilepath: String? = null,
     @Encrypt
     var attUrl: String? = null,
-    var attFilesize: Long = 0L,
+    var attFilesize: Long? = null,
     @Encrypt
     var event: String? = null,
     var iv: String? = null,

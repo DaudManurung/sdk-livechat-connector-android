@@ -30,7 +30,7 @@ internal object DolphinMessageChiper {
         encryptedMessage.iv = iv
         encryptedMessage.salt = salt
 
-        processMessageProperties(encryptedMessage) { prop, value ->
+        processMessageProperties(encryptedMessage) { _, value ->
             CryptoHelper.encryptMessage(iv, salt, key, value)
         }
 
@@ -44,8 +44,8 @@ internal object DolphinMessageChiper {
 
         val decryptedMessage = msgToDecrypt.copy()
 
-        processMessageProperties(decryptedMessage) { prop, value ->
-            CryptoHelper.decryptMessage(msgToDecrypt.iv!!, msgToDecrypt.salt!!, key, value)
+        processMessageProperties(decryptedMessage) { _, value ->
+            CryptoHelper.decryptMessage(msgToDecrypt.iv.orEmpty(), msgToDecrypt.salt.orEmpty(), key, value)
         }
 
         return decryptedMessage

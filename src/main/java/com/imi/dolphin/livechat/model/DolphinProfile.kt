@@ -7,6 +7,6 @@ data class DolphinProfile(
     val email: String,
     val phoneNumber: String,
     val customerId: String? =  null,
-    val uid: String? = null,
+    var uid: String? = null,
     val customVariableJsonArray : JSONArray? = null,
 )

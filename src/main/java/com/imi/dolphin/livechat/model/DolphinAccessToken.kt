@@ -2,6 +2,7 @@ package com.imi.dolphin.livechat.model
 
 import com.google.gson.annotations.SerializedName
 import java.time.Instant
+import java.util.Date
 
 internal data class DolphinAccessToken(
     @SerializedName("access_token") var accessToken: String? = null,
@@ -11,6 +12,8 @@ internal data class DolphinAccessToken(
     @SerializedName("scope") var scope: String? = null
 ) {
     fun isTokenExpired() : Boolean {
-        return Instant.ofEpochSecond(this.expiresIn).isBefore(Instant.now())
+        val expiresIn = Date(this.expiresIn)
+        val now = Date()
+        return expiresIn.after(now)
     }
 }

@@ -80,8 +80,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     }
 
     fun connect() {
-        val dolphinAccessToken = dolphinAccessToken
-        if (dolphinAccessToken.isTokenExpired()) {
+        if (dolphinAccessToken.accessToken.isNullOrEmpty() || dolphinAccessToken.isTokenExpired()) {
             getAccessToken();
         } else {
             if (sessionUid.isNotEmpty()) {
@@ -98,7 +97,8 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
             dolphinLiveChatApi.getUid(dolphinProfile.username, dolphinProfile.phoneNumber, dolphinProfile.email).observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
                     sessionUid = data
-                    connectToStomp()
+                    dolphinProfile.uid = sessionUid
+                    connect()
                 }, { error ->
                     Timber.logThis().e(error)
                     EventBus.getDefault().post(
@@ -114,6 +114,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     private fun connectToStomp() {
         val wsUrl = DolphinLiveChatHelper.convertHttpUrlToWsUrl(dolphinCore.channelUrl)
         val uri = "$wsUrl$WEBCHAT_WEBSOCKET_ENDPOINT${dolphinAccessToken.accessToken}"
+        sessionToken = AuthHelper.generatePlainToken(dolphinProfile);
 
         // Create STOMP client
         stompClient = Stomp.over(
@@ -134,12 +135,12 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     private fun buildStompHeader(): MutableList<StompHeader> {
         return mutableListOf(
             StompHeader(CONSTANT_UID, sessionUid),
-            StompHeader(CONSTANT_CUSTOMER_ID, dolphinProfile.customerId),
+            StompHeader(CONSTANT_CUSTOMER_ID, dolphinProfile.customerId.orEmpty()),
             StompHeader(CONSTANT_NAME, dolphinProfile.username),
             StompHeader(CONSTANT_EMAIL, dolphinProfile.email),
             StompHeader(CONSTANT_PHONE, dolphinProfile.phoneNumber),
             StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken),
-            StompHeader(CONSTANT_TOKEN, null)
+            StompHeader(CONSTANT_TOKEN, sessionToken)
         )
     }
 
@@ -168,8 +169,8 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
                     dolphinAccessToken = data
-                    if (dolphinAccessToken.isTokenExpired()) {
-                        connectToStomp()
+                    if (!dolphinAccessToken.isTokenExpired()) {
+                        connect()
                     }
                 }, { error ->
                     Timber.logThis().e(error)
@@ -484,11 +485,13 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
             CryptoHelper.generateCipherKey(dolphinCore.clientSecret, dolphinAccessToken.accessToken!!)
         )
 
+        val encryptedChatPayloadJsonString = Gson().toJson(encryptedChatPayload)
+
         val headers = mutableListOf(
-            StompHeader("accessToken", dolphinAccessToken.accessToken ?: ""),
-            StompHeader(StompHeader.ACK, "client")
+            StompHeader(StompHeader.DESTINATION, "/app/wmessage"),
+            StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken.orEmpty())
         )
-        val stompMessage = StompMessage(StompCommand.SEND, headers, encryptedChatPayload.toString())
+        val stompMessage = StompMessage(StompCommand.SEND, headers, encryptedChatPayloadJsonString)
 
         if (!chatPayload.transactionId.isNullOrEmpty()) {
             Timber.logThis().d("transaction id : ${chatPayload.transactionId}")
