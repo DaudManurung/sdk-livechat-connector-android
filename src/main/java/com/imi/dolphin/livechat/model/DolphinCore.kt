@@ -9,6 +9,7 @@ data class DolphinCore(
     val triggerMenu : String? = null,
     val enableChatHistory : Boolean = false,
     val enableChatQueue : Boolean = false,
+    val multiSession : Boolean? = null,
     val showTriggerMenu : Boolean = false,
 ) {
     val basicToken : String = AuthHelper.generateBasicToken(clientId, clientSecret)

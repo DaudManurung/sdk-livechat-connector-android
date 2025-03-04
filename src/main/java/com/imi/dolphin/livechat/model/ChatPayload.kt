@@ -14,7 +14,7 @@ data class ChatPayload(
     @Encrypt
     var message: String? = null,
     @Encrypt
-    val token: String? = null,
+    var token: String? = null,
     @Encrypt
     var sessionId: String? = null,
     var inbound: Boolean? = null,

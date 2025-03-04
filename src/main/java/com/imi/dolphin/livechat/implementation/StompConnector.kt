@@ -1,6 +1,7 @@
 package com.imi.dolphin.livechat.implementation
 
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.imi.dolphin.livechat.connector.BaseChatConnector
 import com.imi.dolphin.livechat.helper.AuthHelper
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
@@ -30,7 +31,6 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import org.greenrobot.eventbus.EventBus
-import org.json.JSONException
 import org.json.JSONObject
 import timber.log.Timber
 import ua.naiksoftware.stomp.Stomp
@@ -65,6 +65,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     private var sessionId : String = ""
     private var sessionToken: String = AuthHelper.generateBasicToken(dolphinCore)
     private var sessionUid : String = ""
+    private var clientToken : String = ""
 
     fun disconnect() {
         compositeDisposable.dispose()
@@ -299,9 +300,14 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         val chatPayloadEncrypted = Gson().fromJson(stompMessage.payload, ChatPayload::class.java)
 
         // Decrypt chatPayload
+        val key : String = when (dolphinCore.multiSession) {
+            true -> dolphinCore.basicToken
+            else -> dolphinAccessToken.accessToken.orEmpty()
+        }
+
         val chatPayload: ChatPayload = DolphinMessageChiper.decryptMessage(
             chatPayloadEncrypted, CryptoHelper.generateCipherKey(
-                dolphinCore.clientSecret, dolphinAccessToken.accessToken!!
+                dolphinCore.clientSecret, key
             )
         )
 
@@ -373,7 +379,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
                         it, null, ChatEvent.Status.MESSAGE_READ, ChatEvent.Type.OUTGOING
                     )
                 )
-                Timber.logThis().i("Incoming event : Agent read.")
+                Timber.i("Incoming event : Agent read.")
             }
 
             ChatPayload.TYPING -> chatPayload.transactionId?.let {
@@ -382,7 +388,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
                         it, null, ChatEvent.Status.AGENT_TYPING, ChatEvent.Type.INCOMING
                     )
                 )
-                Timber.logThis().i("Incoming event : Agent typing...")
+                Timber.i("Incoming event : Agent typing...")
             }
 
             else -> processIncomingChat(chatPayload)
@@ -432,7 +438,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
             )
         )
 
-        Timber.logThis().i("Incoming chat : ${chat.toString()}.")
+        Timber.i("Incoming chat : ${chat.toString()}.")
     }
 
     private var count : Int = 4
@@ -500,7 +506,8 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
             CryptoHelper.generateCipherKey(dolphinCore.clientSecret, dolphinAccessToken.accessToken!!)
         )
 
-        val encryptedChatPayloadJsonString = Gson().toJson(encryptedChatPayload)
+        val gson : Gson = GsonBuilder().disableHtmlEscaping().create()
+        val encryptedChatPayloadJsonString = gson.toJson(encryptedChatPayload)
 
         val headers = mutableListOf(
             StompHeader(StompHeader.DESTINATION, "/app/wmessage"),

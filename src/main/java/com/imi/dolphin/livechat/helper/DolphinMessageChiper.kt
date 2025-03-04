@@ -2,6 +2,7 @@ package com.imi.dolphin.livechat.helper
 
 import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.annotation.Encrypt
+import timber.log.Timber
 import java.security.SecureRandom
 import java.util.Base64
 import kotlin.reflect.KMutableProperty1
@@ -56,6 +57,7 @@ internal object DolphinMessageChiper {
             .filterIsInstance<KMutableProperty1<ChatPayload, String?>>()
             .filter { it.findAnnotation<Encrypt>() != null }
             .forEach { prop ->
+                Timber.d("prop that decyrpted : ${prop.name}")
                 prop.isAccessible = true
                 prop.get(message)?.takeIf { it.isNotEmpty() }?.let { value ->
                     prop.set(message, transform(prop, value))
