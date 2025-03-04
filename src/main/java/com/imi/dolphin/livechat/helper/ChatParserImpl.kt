@@ -18,7 +18,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
     override fun parseTextMessage(message: ChatPayload): Chat {
         val chat = Chat(
             id = message.transactionId ?: System.currentTimeMillis().toString(),
-            answer = message.outbound,
+            answer = message.outbound ?: false,
             text = message.message,
             type = Chat.Type.TEXT,
             createdAt = Date(),

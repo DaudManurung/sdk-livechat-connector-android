@@ -203,7 +203,6 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
                 Timber.logThis().i("STOMP connection opened.")
                 getQueue()
                 getConversation()
-                sendTriggerMenu()
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.SUCCESS))
 
             }
@@ -309,6 +308,13 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         if (chatPayloadEncrypted.token != null) {
             if (chatPayloadEncrypted.message == null && chatPayloadEncrypted.event == null) {
                 sessionToken = chatPayload.token.orEmpty()
+                val sessionId = chatPayload.sessionId;
+
+                if (!sessionId.isNullOrEmpty()) {
+                    this.sessionId = sessionId
+                    Timber.d("session id is set, session id : ${this.sessionId}")
+                    sendTriggerMenu()
+                }
 
                 compositeDisposable.add(subscribeToAckStomp())
             } else {
@@ -429,7 +435,16 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         Timber.logThis().i("Incoming chat : ${chat.toString()}.")
     }
 
+    private var count : Int = 4
+
     private fun sendTriggerMenu() {
+
+        if (this.sessionId.isEmpty() && count > 0) {
+            Thread.sleep(3_000)
+            sendTriggerMenu()
+            count--
+        }
+
         if (dolphinCore.showTriggerMenu) {
             if (!dolphinCore.triggerMenu.isNullOrEmpty()) {
                 sendChat(buildChatPayload(dolphinCore.triggerMenu, true))
@@ -448,7 +463,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
             messageHash = message.generateMD5(),
             sessionId = sessionId,
             token = sessionToken,
-            customVariables = dolphinProfile.customVariableJsonArray.toString()
+//            customVariables = dolphinProfile.customVariableJsonArray.toString()
         )
 
         if (!triggerMenu) {

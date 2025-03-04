@@ -151,7 +151,7 @@ internal open class BaseChatParser(
     open fun parseMedia(message: ChatPayload, type: Chat.Type): Chat {
         val chat = Chat(
             id = message.transactionId ?: System.currentTimeMillis().toString(),
-            answer = message.outbound,
+            answer = message.outbound ?: false,
             type = type,
             createdAt = Date(),
         )
@@ -170,7 +170,7 @@ internal open class BaseChatParser(
             chat.mediaLink = mediaLink
         }
 
-        if (!message.outbound) chat.state = Chat.State.SENDING
+        if (message.outbound != true) chat.state = Chat.State.SENDING
         chat.dolphinAgent = convertMessageToAgent(message)
 
         return chat

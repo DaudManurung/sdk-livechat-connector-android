@@ -17,9 +17,9 @@ data class ChatPayload(
     val token: String? = null,
     @Encrypt
     var sessionId: String? = null,
-    var inbound: Boolean = false,
-    var outbound: Boolean = false,
-    var disconnect: Boolean = false,
+    var inbound: Boolean? = null,
+    var outbound: Boolean? = null,
+    var disconnect: Boolean? = null,
     @Encrypt
     var attFilename: String? = null,
     @Encrypt
