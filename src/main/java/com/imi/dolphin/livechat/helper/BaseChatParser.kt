@@ -17,7 +17,7 @@ import java.util.Date
 
 
 internal open class BaseChatParser(
-    var dolphinCore: DolphinCore, var dolphinAccessToken: DolphinAccessToken
+    var dolphinCore: DolphinCore, private var dolphinAccessToken: DolphinAccessToken
 ) {
     companion object {
         const val MEDIA_IMAGES_BUTTON: String = "media-images-button"
@@ -42,11 +42,6 @@ internal open class BaseChatParser(
         val regexButtonCarousel: Regex = Regex(".*\\{button.*")
     }
 
-    fun Timber.Forest.logThis(): Timber.Tree {
-        return Timber.tag(Thread.currentThread().stackTrace[2].methodName)
-    }
-
-
     fun setButtonProperties(`object`: String): JSONArray {
         var jsonArray: JSONArray
 
@@ -57,10 +52,10 @@ internal open class BaseChatParser(
             Timber.tag("setButtonProperties").e(e)
         }
 
-        return jsonArray;
+        return jsonArray
     }
 
-    fun setButtonPictureLink(bucketLink: String): String {
+    private fun setButtonPictureLink(bucketLink: String): String {
         var pictureLink: String
         try {
             if (bucketLink.startsWith(CONSTANT_HTTPS) || bucketLink.startsWith(CONSTANT_HTTP)) {
@@ -68,7 +63,7 @@ internal open class BaseChatParser(
             } else {
                 val `object` = JSONObject(bucketLink)
                 pictureLink =
-                    (dolphinCore.channelUrl + WEBCHAT_OUT_BUTTON).toString() + `object`.getString(
+                    (dolphinCore.channelUrl + WEBCHAT_OUT_BUTTON) + `object`.getString(
                         CONSTANT_FILENAME
                     ) + QUERY_ACCESS_TOKEN + dolphinAccessToken.accessToken
             }
@@ -125,7 +120,7 @@ internal open class BaseChatParser(
                 }
 
 
-                val carousel: ButtonCarousel = ButtonCarousel(
+                val carousel = ButtonCarousel(
                     id = getId(),
                     title = `object`.optString(CONSTANT_TITLE),
                     subTitle = `object`.optString(CONSTANT_SUBTITLE),
@@ -143,7 +138,7 @@ internal open class BaseChatParser(
             chat.buttonCarouselList = dolphinCarousels
 
         } catch (e: JSONException) {
-            Timber.logThis().e(e)
+            Timber.e(e)
         }
 
     }
@@ -231,7 +226,7 @@ internal open class BaseChatParser(
                 "$baseUrl$mediaPath$filename$accessToken"
             }
         } catch (e: JSONException) {
-            Timber.logThis().e(e)
+            Timber.e(e)
             ""
         }
     }

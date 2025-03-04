@@ -1,7 +1,6 @@
 package com.imi.dolphin.livechat.model
 
 import com.google.gson.annotations.SerializedName
-import java.time.Instant
 import java.util.Date
 
 internal data class DolphinAccessToken(

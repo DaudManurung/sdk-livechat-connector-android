@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.implementation
 
-import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.imi.dolphin.livechat.connector.BaseChatConnector
@@ -44,8 +43,10 @@ import java.io.File
 import java.util.Base64
 import java.util.Calendar
 
-
-internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinProfile: DolphinProfile) :
+internal class StompConnector(
+    private val dolphinCore: DolphinCore,
+    private val dolphinProfile: DolphinProfile
+) :
     BaseChatConnector() {
     companion object {
         const val TOPIC_ACK_ENDPOINT: String = "/topic/ack-"
@@ -55,20 +56,20 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         val REGEX_BUTTON = Regex(".*\\{button.*")
     }
 
-    private var compositeDisposable: CompositeDisposable = CompositeDisposable();
+    private var compositeDisposable: CompositeDisposable = CompositeDisposable()
 
     private var dolphinAccessToken: DolphinAccessToken = DolphinAccessToken()
     private val dolphinLiveChatApi: DolphinLiveChatApi = DolphinLiveChatApiImpl(dolphinCore)
 
-    private val chatHistoryParser : ChatHistoryParser = ChatHistoryParserImpl(dolphinCore, dolphinAccessToken)
+    private val chatHistoryParser: ChatHistoryParser =
+        ChatHistoryParserImpl(dolphinCore, dolphinAccessToken)
 
     private lateinit var stompClient: StompClient
-    private var sessionId : String = ""
+    private var sessionId: String = ""
     private var sessionToken: String = AuthHelper.generateBasicToken(dolphinCore)
-    private var sessionUid : String = ""
-    private var clientToken : String = ""
+    private var sessionUid: String = ""
 
-    fun disconnect() {
+    private fun disconnect() {
         compositeDisposable.dispose()
         stompClient.takeIf { it.isConnected }?.run {
             disconnect()
@@ -83,10 +84,10 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
     fun connect() {
         if (dolphinAccessToken.accessToken.isNullOrEmpty() || dolphinAccessToken.isTokenExpired()) {
-            getAccessToken();
+            getAccessToken()
         } else {
             if (sessionUid.isNotEmpty()) {
-                connectToStomp();
+                connectToStomp()
             } else {
                 populateSessionUid()
             }
@@ -96,7 +97,11 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
     private fun populateSessionUid() {
         compositeDisposable.add(
-            dolphinLiveChatApi.getUid(dolphinProfile.username, dolphinProfile.phoneNumber, dolphinProfile.email).observeOn(AndroidSchedulers.mainThread())
+            dolphinLiveChatApi.getUid(
+                dolphinProfile.username,
+                dolphinProfile.phoneNumber,
+                dolphinProfile.email
+            ).observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
                     sessionUid = data
                     dolphinProfile.uid = sessionUid
@@ -116,7 +121,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     private fun connectToStomp() {
         val wsUrl = DolphinLiveChatHelper.convertHttpUrlToWsUrl(dolphinCore.channelUrl)
         val uri = "$wsUrl$WEBCHAT_WEBSOCKET_ENDPOINT${dolphinAccessToken.accessToken}"
-        sessionToken = AuthHelper.generatePlainToken(dolphinProfile);
+        sessionToken = AuthHelper.generatePlainToken(dolphinProfile)
 
         // Create STOMP client
         stompClient = Stomp.over(
@@ -131,7 +136,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         compositeDisposable.add(subscribeToMessageStomp())
 
         // Connect STOMP
-        stompClient.connect(buildStompHeader());
+        stompClient.connect(buildStompHeader())
     }
 
     private fun buildStompHeader(): MutableList<StompHeader> {
@@ -241,13 +246,15 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
     private fun getQueue() {
         if (dolphinCore.enableChatQueue) {
-            compositeDisposable.add(dolphinLiveChatApi.getQueue(
-                token = sessionToken,
-                accessToken = dolphinAccessToken.refreshToken.orEmpty(),
-                accountId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
-            ).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
-                .subscribe({ queue -> EventBus.getDefault().post(QueueEvent(queue)) },
-                    { error -> TimberHelper.logThis().e(error, error.localizedMessage) }))
+            compositeDisposable.add(
+                dolphinLiveChatApi.getQueue(
+                    token = sessionToken,
+                    accessToken = dolphinAccessToken.refreshToken.orEmpty(),
+                    accountId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+                ).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+                    .subscribe({ queue -> EventBus.getDefault().post(QueueEvent(queue)) },
+                        { error -> TimberHelper.logThis().e(error, error.localizedMessage) })
+            )
 
         }
     }
@@ -256,7 +263,12 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         if (dolphinCore.enableChatHistory) {
             val socialId: String = dolphinProfile.phoneNumber + "-" + dolphinProfile.username
             compositeDisposable.add(
-                dolphinLiveChatApi.getConversation(sessionToken, socialId, dolphinAccessToken.accessToken.orEmpty(), chatHistoryParser).subscribeOn(Schedulers.io())
+                dolphinLiveChatApi.getConversation(
+                    sessionToken,
+                    socialId,
+                    dolphinAccessToken.accessToken.orEmpty(),
+                    chatHistoryParser
+                ).subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread()).subscribe({ conversation ->
                         EventBus.getDefault().post(
                             ChatHistoryEvent(
@@ -302,7 +314,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         val chatPayloadEncrypted = Gson().fromJson(stompMessage.payload, ChatPayload::class.java)
 
         // Decrypt chatPayload
-        val key : String = when (dolphinCore.multiSession) {
+        val key: String = when (dolphinCore.multiSession) {
             true -> dolphinCore.basicToken
             else -> dolphinAccessToken.accessToken.orEmpty()
         }
@@ -316,7 +328,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         if (chatPayloadEncrypted.token != null) {
             if (chatPayloadEncrypted.message == null && chatPayloadEncrypted.event == null) {
                 sessionToken = chatPayload.token.orEmpty()
-                val sessionId = chatPayload.sessionId;
+                val sessionId = chatPayload.sessionId
 
                 if (!sessionId.isNullOrEmpty()) {
                     this.sessionId = sessionId
@@ -443,7 +455,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         Timber.i("Incoming chat : ${chat.toString()}.")
     }
 
-    private var count : Int = 4
+    private var count: Int = 4
 
     private fun sendTriggerMenu() {
 
@@ -465,7 +477,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     }
 
 
-    private fun buildChatPayload(message: String, triggerMenu : Boolean = false): ChatPayload {
+    private fun buildChatPayload(message: String, triggerMenu: Boolean = false): ChatPayload {
         val result = ChatPayload(
             message = message,
             messageHash = message.generateMD5(),
@@ -475,7 +487,14 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
         )
 
         if (!triggerMenu) {
-            EventBus.getDefault().post(ChatEvent("", generateOutgoingChatText(result), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING))
+            EventBus.getDefault().post(
+                ChatEvent(
+                    "",
+                    generateOutgoingChatText(result),
+                    ChatEvent.Status.INCOMING,
+                    ChatEvent.Type.OUTGOING
+                )
+            )
         }
 
         return result
@@ -505,10 +524,13 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
 
         val encryptedChatPayload: ChatPayload = DolphinMessageChiper.encryptMessage(
             chatPayload,
-            CryptoHelper.generateCipherKey(dolphinCore.clientSecret, dolphinAccessToken.accessToken!!)
+            CryptoHelper.generateCipherKey(
+                dolphinCore.clientSecret,
+                dolphinAccessToken.accessToken!!
+            )
         )
 
-        val gson : Gson = GsonBuilder().disableHtmlEscaping().create()
+        val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
         val encryptedChatPayloadJsonString = gson.toJson(encryptedChatPayload)
 
         val headers = mutableListOf(
@@ -545,74 +567,57 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     }
 
     fun sendFile(file: File, type: Chat.Type) {
-        val message: ChatPayload = buildMediaChatPayload(file, type)
+        val chatPayload: ChatPayload = buildMediaChatPayload(file, type)
 
-        dolphinLiveChatApi
-            .sendFile(
-                file = file,
-                type = type,
-                sessionId = sessionId,
-                sessionToken = sessionToken,
-                accessToken = dolphinAccessToken.accessToken.orEmpty()
-            )
-            .subscribeOn(Schedulers.io())
-            .observeOn(AndroidSchedulers.mainThread())
-            .subscribe(
-//                { response ->
-//                    val responseString: String = response.string()
-//                    val bucketLink: ByteArray = Base64.decodeBase64(responseString)
-//                    val `object` = JSONObject(String(bucketLink))
-//                    message.setAttFilepath(`object`.getString("filepath"))
-//                    message.setAttFilename(`object`.getString("filename"))
-//                    message.setAttFiletype(`object`.getString("filetype"))
-//                    message.setAttUrl(getAttachmentByUrl(`object`))
-//                    sendEvent(message)
-//                }, { t ->
-//                    EventBus.getDefault().post(
-//                        DolphinChatEvent(
-//                            message.getTransactionId(),
-//                            DolphinChatEvent.Type.OUTGOING,
-//                            DolphinChatEvent.Status.MESSAGE_SEND_FAILED
-//                        )
-//                    )
-//                    Timber.tag("RESPONSE FILE ERROR").e(t, t.getLocalizedMessage())
-//                }
-            );
-    }
+        compositeDisposable.add(
+            dolphinLiveChatApi
+                .sendFile(
+                    file = file,
+                    type = type,
+                    sessionId = sessionId,
+                    sessionToken = sessionToken,
+                    accessToken = dolphinAccessToken.accessToken.orEmpty()
+                ).observeOn(AndroidSchedulers.mainThread()).subscribe(
+                    { response ->
+                        val bucketLink: ByteArray =  Base64.getDecoder().decode(response.string())
+                        val `object` = JSONObject(String(bucketLink))
+                        chatPayload.attFilepath = `object`.getString("filepath")
+                        chatPayload.attFilename = `object`.getString("filename")
+                        chatPayload.attFiletype = `object`.getString("filetype")
+                        chatPayload.attUrl = getAttachmentByUrl(`object`)
 
-    private fun onSendFile(response: String, chatPayload: ChatPayload) {
-        val bucketLink = Base64.getDecoder().decode(response)
-        val jsonObject = JSONObject(String(bucketLink))
-
-        val chatPayloadNew = chatPayload.copy(
-            attFilepath = jsonObject.getString("filepath"),
-            attFilename = jsonObject.getString("filename"),
-            attFiletype = jsonObject.getString("filetype"),
-            attUrl = getAttachmentByUrl(jsonObject)
-        )
-
-        sendChat(chatPayloadNew)
-    }
-
-    private fun getAttachmentByUrl(`object`: JSONObject): String {
-        var type = `object`.getString("filetype")
-        val filename = `object`.getString("filename")
-        type =
-            if (type.startsWith(CONSTANT_TYPE_IMAGE)) CONSTANT_TYPE_IMAGE
-            else if (type.startsWith(CONSTANT_TYPE_AUDIO)) CONSTANT_TYPE_AUDIO
-            else if (type.startsWith(CONSTANT_TYPE_VIDEO)) CONSTANT_TYPE_VIDEO
-            else CONSTANT_TYPE_DOCUMENT
-
-        return java.lang.String.format(
-            "%s/webchat/in/%s/%s",
-            dolphinCore.channelUrl,
-            type,
-            filename
+                        sendChat(chatPayload)
+                    },
+                    { error ->
+                        EventBus.getDefault().post(
+                            ChatEvent(
+                                chatPayload.transactionId,
+                                null,
+                                ChatEvent.Status.MESSAGE_SEND_FAILED,
+                                ChatEvent.Type.OUTGOING
+                            )
+                        )
+                        Timber.i(error)
+                    },
+                )
         )
     }
 
+    private fun getAttachmentByUrl(obj: JSONObject): String {
+        val type = when {
+            obj.getString("filetype").startsWith(CONSTANT_TYPE_IMAGE) -> CONSTANT_TYPE_IMAGE
+            obj.getString("filetype").startsWith(CONSTANT_TYPE_AUDIO) -> CONSTANT_TYPE_AUDIO
+            obj.getString("filetype").startsWith(CONSTANT_TYPE_VIDEO) -> CONSTANT_TYPE_VIDEO
+            else -> CONSTANT_TYPE_DOCUMENT
+        }
 
-    private fun buildMediaChatPayload(file : File, type : Chat.Type): ChatPayload {
+        val filename = obj.getString("filename")
+
+        return "%s/webchat/in/%s/%s".format(dolphinCore.channelUrl, type, filename)
+    }
+
+
+    private fun buildMediaChatPayload(file: File, type: Chat.Type): ChatPayload {
         val result = ChatPayload(
             attUrl = file.absolutePath,
             outbound = false,
@@ -629,8 +634,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
     }
 
     fun dispose() {
-        stompClient.disconnect()
-        compositeDisposable.dispose();
+        disconnect()
     }
 
 }

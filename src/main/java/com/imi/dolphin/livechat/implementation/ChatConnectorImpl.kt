@@ -6,8 +6,8 @@ import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 import java.io.File
 
-class ChatConnector(dolphinCore: DolphinCore, dolphinProfile: DolphinProfile) : ChatConnector{
-    private var stompConnector : StompConnector = StompConnector(dolphinCore, dolphinProfile)
+class ChatConnectorImpl(dolphinCore: DolphinCore, dolphinProfile: DolphinProfile) : ChatConnector {
+    private var stompConnector: StompConnector = StompConnector(dolphinCore, dolphinProfile)
 
     override fun connect() {
         stompConnector.connect()
@@ -17,7 +17,7 @@ class ChatConnector(dolphinCore: DolphinCore, dolphinProfile: DolphinProfile) : 
         stompConnector.dispose()
     }
 
-    override fun sendFile(file : File, type : Chat.Type) {
+    override fun sendFile(file: File, type: Chat.Type) {
         stompConnector.sendFile(file, type)
     }
 

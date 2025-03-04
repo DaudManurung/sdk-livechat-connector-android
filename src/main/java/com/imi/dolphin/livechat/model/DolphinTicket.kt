@@ -2,7 +2,7 @@ package com.imi.dolphin.livechat.model
 
 import com.google.gson.annotations.SerializedName
 
-data class DolphinTicket(
+internal data class DolphinTicket(
     @SerializedName("id") val id: String,
     @SerializedName("createdDate") val createdDate: Long,
     @SerializedName("answer") val answer: Boolean,

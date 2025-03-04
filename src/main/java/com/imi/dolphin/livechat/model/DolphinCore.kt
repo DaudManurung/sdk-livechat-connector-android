@@ -13,6 +13,4 @@ data class DolphinCore(
     val showTriggerMenu : Boolean = false,
 ) {
     val basicToken : String = AuthHelper.generateBasicToken(clientId, clientSecret)
-
-
 }
