@@ -1,5 +1,6 @@
 package com.imi.dolphin.livechat.implementation
 
+import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.imi.dolphin.livechat.connector.BaseChatConnector
@@ -262,6 +263,7 @@ internal class StompConnector(val dolphinCore: DolphinCore, private val dolphinP
                                 Status.SUCCESS, chatList = conversation, message = null
                             )
                         )
+                        Timber.i(conversation.toString())
                     }, { error -> TimberHelper.logThis().e(error, error.localizedMessage) }),
             )
         }
