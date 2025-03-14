@@ -8,7 +8,7 @@ data class ChatEvent
     var chat: Chat? = null,
     var status: Status,
     var type: Type,
-
+    var errorMessage : String? = null,
     ) {
     enum class Status {
         INCOMING, MESSAGE_SENT, MESSAGE_SEND_FAILED, MESSAGE_READ, AGENT_TYPING

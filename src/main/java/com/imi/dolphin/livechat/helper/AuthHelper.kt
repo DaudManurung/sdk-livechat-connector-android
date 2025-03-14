@@ -6,6 +6,7 @@ import com.imi.dolphin.livechat.model.DolphinProfile
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
+import java.time.LocalDateTime
 import kotlin.experimental.and
 
 internal object AuthHelper {
@@ -41,5 +42,9 @@ internal object AuthHelper {
         }
 
         return sb.toString()
+    }
+
+    fun isTokenExpired(expiredDate : LocalDateTime) : Boolean {
+        return LocalDateTime.now().isAfter(expiredDate)
     }
 }

@@ -5,18 +5,15 @@ import com.imi.dolphin.livechat.client.DolphinApiService
 import com.imi.dolphin.livechat.client.RetrofitClient
 import com.imi.dolphin.livechat.helper.AuthHelper
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
-import com.imi.dolphin.livechat.helper.ChatHistoryParserImpl
-import com.imi.dolphin.livechat.helper.TimberHelper
 import com.imi.dolphin.livechat.helper.TimberHelper.logThis
-import com.imi.dolphin.livechat.model.DolphinAccessToken
+import com.imi.dolphin.livechat.helper.getMimeType
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinTicket
 import io.reactivex.rxjava3.core.Single
-import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
@@ -67,17 +64,22 @@ internal class DolphinLiveChatApiImpl(
 
 
     override fun getConversation(
-        token: String, accountId: String, accessToken: String, chatHistoryParser: ChatHistoryParser
+        token: String,
+        accountId: String,
+        accessToken: String,
+        loadMoreHistory: Boolean,
+        count: Int,
+        chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
-        val sTicketList = apiService.getConversation(token, accessToken, accountId)
+        val sTicketList =
+            apiService.getConversation(token, accessToken, accountId, loadMoreHistory, count);
 
         return convertSingleTicketListToSingleChatList(sTicketList, chatHistoryParser)
     }
 
 
     private fun convertSingleTicketListToSingleChatList(
-        ticketList: Single<List<DolphinTicket?>>,
-        chatHistoryParser: ChatHistoryParser
+        ticketList: Single<List<DolphinTicket?>>, chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
         return ticketList.map { tickets ->
             tickets.filterNotNull() // Remove null tickets
@@ -106,26 +108,27 @@ internal class DolphinLiveChatApiImpl(
         }
     }
 
-    override fun getUid(name : String, phoneNumber : String, email: String, customerId : String, generatedUid : String) : Single<String> {
+    override fun getUid(
+        name: String, phoneNumber: String, email: String, customerId: String, generatedUid: String
+    ): Single<String> {
         return apiService.getUid(
             name, phoneNumber, email, customerId, generatedUid
-        ).map { responseBody -> responseBody.string()  }
+        ).map { responseBody -> responseBody.string() }
     }
 
-    override fun sendFile(file : File, type : Chat.Type, sessionId : String, sessionToken : String, accessToken: String) : Single<ResponseBody> {
-        val contentType = when (type) {
-            Chat.Type.AUDIO -> "audio/*".toMediaType()
-            Chat.Type.IMAGE -> "image/*".toMediaType()
-            Chat.Type.VIDEO -> "video/*".toMediaType()
-            else -> "application/*".toMediaType()
-        }
+    override fun sendFile(
+        file: File, type: Chat.Type, sessionId: String, sessionToken: String, accessToken: String
+    ): Single<ResponseBody> {
+        val contentType = file.getMimeType()
 
-        val requestBody = file.asRequestBody(contentType)
+        if (contentType.isNullOrEmpty()) throw Exception("content type can't be defined")
 
+        val mediaType = contentType.toMediaType()
+        val requestBody = file.asRequestBody(mediaType)
         val fileToUpload = MultipartBody.Part.createFormData("attachment", file.name, requestBody)
-        val sessionBody = sessionId.toRequestBody("text/plain".toMediaType())
-        val tokenBody = sessionToken.toRequestBody("text/plain".toMediaType())
-        val accessTokenBody = accessToken.toRequestBody("text/plain".toMediaType())
+        val sessionBody = sessionId.toRequestBody()
+        val tokenBody = sessionToken.toRequestBody()
+        val accessTokenBody = accessToken.toRequestBody()
 
         return apiService.sendFile(
             auth = "$BEARER$accessToken",
@@ -134,9 +137,6 @@ internal class DolphinLiveChatApiImpl(
             token = tokenBody,
             accessToken = accessTokenBody
         )
-
     }
-
-
 
 }

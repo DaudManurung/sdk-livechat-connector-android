@@ -11,12 +11,10 @@ import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
-import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Query
-
 
 internal interface DolphinApiService {
     companion object {
@@ -27,7 +25,9 @@ internal interface DolphinApiService {
     fun getConversation(
         @Query("token") token: String,
         @Query("access_token") accessToken: String,
-        @Query("contactid") socialId: String
+        @Query("contactid") socialId: String,
+        @Query("load_more_history") loadMoreHistory : Boolean,
+        @Query("count") count : Int,
     ): Single<List<DolphinTicket?>>
 
     @POST("/webchat/queue")
