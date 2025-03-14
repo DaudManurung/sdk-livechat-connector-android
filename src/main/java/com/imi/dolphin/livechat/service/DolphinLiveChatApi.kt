@@ -15,6 +15,8 @@ internal interface DolphinLiveChatApi {
         token: String,
         accountId: String,
         accessToken: String,
+        loadMoreHistory : Boolean = true,
+        count : Int = 10,
         chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>>
 

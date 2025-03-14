@@ -26,7 +26,7 @@ internal data class ChatPayload(
     var longitude: Double? = null,
     @Encrypt var transactionId: String? = System.currentTimeMillis().toString(),
     var language: String? = null,
-    var customVariables: String? = null
+    var customVariables: String? = null,
 ) {
     companion object {
         const val DISCONNECT = "disconnect"
