@@ -174,37 +174,26 @@ DolphinConnect.getInstance().sendFile(file, DolphinChat.Type.IMAGE);
 > There are 4 media type, that is: IMAGE, DOCUMENT, AUDIO and VIDEO
 
 
-## Binaries
-
-Binaries and dependency information for 3Dolphins
+## Dependencies
+Dependencies information for 3Dolphins LiveChat module
 
 ```xml
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.converter.gson)
-    implementation(libs.eventbus)
-    implementation(libs.jackson.module.kotlin)
-    implementation(libs.java.websocket)
-    implementation(libs.logging.interceptor)
-    implementation(libs.material)
-    implementation(libs.okhttp)
-    implementation(libs.retrofit)
-    implementation(libs.rxandroid)
-    implementation(libs.adapter.rxjava3)
-    implementation(libs.rxjava3)
-    implementation(libs.kotlin.reflect)
-    implementation(libs.timber)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.mockito.core)
-    testImplementation(libs.mockito.kotlin)
-
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.junit)
+    <!-- 3Dolphins module dependencies -->
+    com.squareup.retrofit2:adapter-rxjava3:2.11.0  
+    com.squareup.retrofit2:converter-gson:2.11.0  
+    org.greenrobot:eventbus:3.3.1  
+    com.fasterxml.jackson.module:jackson-module-kotlin:2.15.0  
+    org.java-websocket:Java-WebSocket:1.6.0  
+    com.squareup.okhttp3:logging-interceptor:4.12.0  
+    com.squareup.okhttp3:okhttp:4.12.0  
+    com.squareup.retrofit2:retrofit:2.11.0  
+    io.reactivex.rxjava3:rxandroid:3.0.2  
+    io.reactivex.rxjava3:rxjava:3.1.10  
+    com.jakewharton.timber:timber:5.0.1  
+    androidx.core:core-ktx:1.12.0  
 ```
 
 ## Build
-
 To build:
 
 ```

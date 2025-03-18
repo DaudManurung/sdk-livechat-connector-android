@@ -14,15 +14,18 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         multiDexEnabled = true
     }
+
     buildTypes {
         debug {
             isJniDebuggable = true
         }
         release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-            )
+//            isMinifyEnabled = true
+//            proguardFiles(
+//                getDefaultProguardFile("proguard-android-optimize.txt"),
+//                "proguard-rules.pro"
+//            )
+            multiDexEnabled = true
         }
     }
     compileOptions {
@@ -30,7 +33,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     kotlinOptions {
-        jvmTarget = "11"
+        jvmTarget = JavaVersion.VERSION_11.toString()
     }
 }
 
@@ -40,21 +43,15 @@ dependencies {
     implementation(libs.eventbus)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.java.websocket)
-    implementation(libs.kotlin.reflect)
     implementation(libs.logging.interceptor)
-    implementation(libs.material)
     implementation(libs.okhttp)
     implementation(libs.retrofit)
     implementation(libs.rxandroid)
     implementation(libs.rxjava3)
     implementation(libs.timber)
-    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
-
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.junit)
 }
