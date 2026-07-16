@@ -45,14 +45,18 @@ import ua.naiksoftware.stomp.dto.LifecycleEvent
 import ua.naiksoftware.stomp.dto.StompCommand
 import ua.naiksoftware.stomp.dto.StompHeader
 import ua.naiksoftware.stomp.dto.StompMessage
+import android.content.Context
+import com.imi.dolphin.livechat.service.SharedPreferencesService
 import java.io.File
 import java.time.LocalDateTime
 import java.util.Base64
 import java.util.Calendar
+import java.util.UUID
 
 internal class StompConnector(
     private val dolphinCore: DolphinCore,
-    private val dolphinProfile: DolphinProfile
+    private val dolphinProfile: DolphinProfile,
+    private val context: Context
 ) :
     BaseChatConnector() {
     companion object {
@@ -64,6 +68,7 @@ internal class StompConnector(
     }
 
     private var compositeDisposable: CompositeDisposable = CompositeDisposable()
+    private val sharedPreferencesService: SharedPreferencesService = SharedPreferencesService(context)
 
     private var dolphinAccessToken: DolphinAccessToken = DolphinAccessToken()
     private val dolphinLiveChatApi: DolphinLiveChatApi = DolphinLiveChatApiImpl(dolphinCore)
@@ -75,7 +80,7 @@ internal class StompConnector(
     private var sessionId: String = ""
     private var sessionToken: String = AuthHelper.generateBasicToken(dolphinCore)
     private var sessionUid: String = ""
-    var expiredDate = LocalDateTime.now();
+    var expiredDate = LocalDateTime.now()
 
     private fun disconnect() {
         compositeDisposable.dispose()
@@ -99,50 +104,64 @@ internal class StompConnector(
             } else {
                 populateSessionUid()
             }
-
         }
     }
 
     private fun populateSessionUid() {
+        // Kalau multiSession = false atau null, generate UID lokal saja
+        // tidak perlu hit server /uid
+        if (dolphinCore.multiSession != true) {
+            sessionUid = getOrGenerateLocalUid()
+            dolphinProfile.uid = sessionUid
+            connect()
+            return
+        }
+
+        // Kalau multiSession = true, hit server /uid
+        val generatedUid = getOrGenerateLocalUid()
         compositeDisposable.add(
             dolphinLiveChatApi.getUid(
                 dolphinProfile.username,
                 dolphinProfile.phoneNumber,
-                dolphinProfile.email
+                dolphinProfile.email,
+                dolphinProfile.customerId.orEmpty(),
+                generatedUid
             ).observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
-                    sessionUid = data
+                    sessionUid = if (data.isNotEmpty()) data else generatedUid
                     dolphinProfile.uid = sessionUid
                     connect()
                 }, { error ->
-                    EventBus.getDefault().post(
-                        ConnectEvent(
-                            error.message,
-                            ConnectEvent.Status.FAILED
-                        )
-                    )
+                    // Fallback ke local UID kalau server error
+                    sessionUid = generatedUid
+                    dolphinProfile.uid = sessionUid
+                    connect()
                 })
         )
+    }
+
+    private fun getOrGenerateLocalUid(): String {
+        val savedUid = sharedPreferencesService.getStringValueFromSharedPreferences("uid", null)
+        if (!savedUid.isNullOrEmpty()) return savedUid
+
+        val newUid = UUID.randomUUID().toString()
+        sharedPreferencesService.writeStringValueToSharedPreferences("uid", newUid)
+        return newUid
     }
 
     private fun connectToStomp() {
         val wsUrl = DolphinLiveChatHelper.convertHttpUrlToWsUrl(dolphinCore.channelUrl)
         val uri = "$wsUrl$WEBCHAT_WEBSOCKET_ENDPOINT${dolphinAccessToken.accessToken}"
+        Timber.d("Connecting to: $uri")
         sessionToken = AuthHelper.generatePlainToken(dolphinProfile)
 
-        // Create STOMP client
-        stompClient = Stomp.over(
-            Stomp.ConnectionProvider.JWS, uri
-        )
+        stompClient = Stomp.over(Stomp.ConnectionProvider.OKHTTP, uri)
             .withClientHeartbeat(25000)
             .withServerHeartbeat(25000)
 
-        // Add STOMP life cycle disposable
         compositeDisposable.add(subscribeToLifeCycleStomp())
-        // Add STOMP message subscribe disposable
         compositeDisposable.add(subscribeToMessageStomp())
 
-        // Connect STOMP
         stompClient.connect(buildStompHeader())
     }
 
@@ -154,27 +173,21 @@ internal class StompConnector(
             StompHeader(CONSTANT_EMAIL, dolphinProfile.email),
             StompHeader(CONSTANT_PHONE, dolphinProfile.phoneNumber),
             StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken),
-            StompHeader(CONSTANT_TOKEN, sessionToken)
+            StompHeader(CONSTANT_TOKEN, sessionToken),
+            StompHeader("multiSession", (dolphinCore.multiSession == true).toString())
         )
     }
-
 
     private fun getAccessToken() {
         compositeDisposable.add(
             dolphinLiveChatApi.getAccessToken().observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
                     dolphinAccessToken = data
-                    expiredDate =
-                        LocalDateTime.now().plusSeconds(dolphinAccessToken.expiresIn ?: 10);
+                    expiredDate = LocalDateTime.now().plusSeconds(dolphinAccessToken.expiresIn ?: 10)
                     refreshAccessToken()
                 }, { error ->
                     Timber.logThis().e(error)
-                    EventBus.getDefault().post(
-                        ConnectEvent(
-                            error.message,
-                            ConnectEvent.Status.FAILED
-                        )
-                    )
+                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
                 })
         )
     }
@@ -185,28 +198,20 @@ internal class StompConnector(
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ data ->
                     dolphinAccessToken = data
-                    expiredDate =
-                        LocalDateTime.now().plusSeconds(dolphinAccessToken.expiresIn ?: 10);
+                    expiredDate = LocalDateTime.now().plusSeconds(dolphinAccessToken.expiresIn ?: 10)
                     connect()
                 }, { error ->
                     Timber.logThis().e(error)
-                    EventBus.getDefault().post(
-                        ConnectEvent(
-                            error.message,
-                            ConnectEvent.Status.FAILED
-                        )
-                    )
+                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
                 })
         )
     }
 
     private fun subscribeToLifeCycleStomp(): Disposable {
         return stompClient.lifecycle()
-            .subscribeOn(Schedulers.io()) // Ensure lifecycle subscription happens in the background
-            .observeOn(AndroidSchedulers.mainThread()) // Process lifecycle events on main thread
-            .onBackpressureDrop { dropped ->
-                Timber.w("Dropped STOMP lifecycle event: $dropped")
-            } // Prevents excessive memory usage
+            .subscribeOn(Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .onBackpressureDrop { dropped -> Timber.w("Dropped STOMP lifecycle event: $dropped") }
             .subscribe(
                 { lifecycleEvent -> onReceiveLifeCycleStomp(lifecycleEvent) },
                 { error -> Timber.logThis().e(error, "Error in STOMP lifecycle subscription") }
@@ -220,35 +225,21 @@ internal class StompConnector(
                 getQueue()
                 getConversation()
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.SUCCESS))
-
             }
-
             LifecycleEvent.Type.ERROR -> {
                 val message = "STOMP connection error : ${lifecycleEvent.message}"
                 Timber.logThis().e(message)
-                EventBus.getDefault().post(
-                    ConnectEvent(
-                        message,
-                        ConnectEvent.Status.FAILED,
-                    )
-                )
+                EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
             }
-
             LifecycleEvent.Type.CLOSED -> {
                 Timber.logThis().i("STOMP connection closed.")
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.CLOSE))
             }
-
             LifecycleEvent.Type.FAILED_SERVER_HEARTBEAT -> {
                 val message = "STOMP failed server heartbeat..."
                 Timber.logThis().i(message)
-                EventBus.getDefault().post(
-                    ConnectEvent(
-                        message, ConnectEvent.Status.FAILED
-                    )
-                )
+                EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
             }
-
             else -> return
         }
     }
@@ -265,7 +256,6 @@ internal class StompConnector(
                         { queue -> EventBus.getDefault().post(QueueEvent(queue)) },
                         { error -> TimberHelper.logThis().e(error, error.localizedMessage) })
             )
-
         }
     }
 
@@ -281,9 +271,7 @@ internal class StompConnector(
                 ).subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread()).subscribe({ conversation ->
                         EventBus.getDefault().post(
-                            ChatHistoryEvent(
-                                Status.SUCCESS, chatList = conversation, message = null
-                            )
+                            ChatHistoryEvent(Status.SUCCESS, chatList = conversation, message = null)
                         )
                         Timber.i(conversation.toString())
                     }, { error -> TimberHelper.logThis().e(error, error.localizedMessage) }),
@@ -292,48 +280,33 @@ internal class StompConnector(
     }
 
     private fun subscribeToMessageStomp(): Disposable {
-        val headers = mutableListOf(
-            StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken)
-        )
+        val headers = mutableListOf(StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken))
 
-        return stompClient.topic(
-            "$TOPIC_MESSAGE_ENDPOINT$sessionToken", headers
-        )
+        return stompClient.topic("$TOPIC_MESSAGE_ENDPOINT$sessionToken", headers)
             .onBackpressureBuffer()
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
-            .onBackpressureDrop { dropped ->
-                Timber.w("Dropped STOMP lifecycle event: $dropped")
-            } // Prevents excessive memory usage
+            .onBackpressureDrop { dropped -> Timber.w("Dropped STOMP lifecycle event: $dropped") }
             .subscribe(
                 { stompMessage -> onReceiveMessageStomp(stompMessage) },
                 { error ->
                     Timber.e(error, error.message)
-                    EventBus.getDefault().post(
-                        ConnectEvent(
-                            error.message,
-                            ConnectEvent.Status.FAILED,
-                        )
-                    )
+                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
                 })
     }
 
     private fun onReceiveMessageStomp(stompMessage: StompMessage) {
         requireNotNull(dolphinAccessToken.accessToken)
 
-        // Convert stomp message to chatPayload(Encrypted)
         val chatPayloadEncrypted = Gson().fromJson(stompMessage.payload, ChatPayload::class.java)
 
-        // Decrypt chatPayload
         val key: String = when (dolphinCore.multiSession) {
             true -> dolphinCore.basicToken
             else -> dolphinAccessToken.accessToken.orEmpty()
         }
 
         val chatPayload: ChatPayload = DolphinMessageChiper.decryptMessage(
-            chatPayloadEncrypted, CryptoHelper.generateCipherKey(
-                dolphinCore.clientSecret, key
-            )
+            chatPayloadEncrypted, CryptoHelper.generateCipherKey(dolphinCore.clientSecret, key)
         )
 
         if (chatPayloadEncrypted.token != null) {
@@ -362,36 +335,23 @@ internal class StompConnector(
             StompHeader(StompHeader.ACK, "client")
         )
 
-        return stompClient.topic(
-            "$TOPIC_ACK_ENDPOINT${dolphinAccessToken.accessToken}", headers
-        )
+        return stompClient.topic("$TOPIC_ACK_ENDPOINT${dolphinAccessToken.accessToken}", headers)
             .onBackpressureBuffer()
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
-            .onBackpressureDrop { dropped ->
-                Timber.w("Dropped STOMP lifecycle event: $dropped")
-            } // Prevents excessive memory usage
+            .onBackpressureDrop { dropped -> Timber.w("Dropped STOMP lifecycle event: $dropped") }
             .subscribe(
                 { stompMessage -> onReceiveAckStomp(stompMessage) },
                 { error ->
                     Timber.e(error, error.message)
-                    EventBus.getDefault().post(
-                        ConnectEvent(
-                            error.message,
-                            ConnectEvent.Status.FAILED,
-                        )
-                    )
+                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
                 },
             )
     }
 
     private fun onReceiveAckStomp(stompMessage: StompMessage) {
         EventBus.getDefault().post(
-            ChatEvent(
-                chatId = stompMessage.payload,
-                status = ChatEvent.Status.MESSAGE_SENT,
-                type = ChatEvent.Type.OUTGOING,
-            )
+            ChatEvent(chatId = stompMessage.payload, status = ChatEvent.Status.MESSAGE_SENT, type = ChatEvent.Type.OUTGOING)
         )
     }
 
@@ -399,77 +359,40 @@ internal class StompConnector(
         when (chatPayload.event) {
             ChatPayload.DISCONNECT -> Timber.logThis().i("Connection disconnect.")
             ChatPayload.READ -> chatPayload.transactionId?.let {
-                EventBus.getDefault().post(
-                    ChatEvent(
-                        it, null, ChatEvent.Status.MESSAGE_READ, ChatEvent.Type.OUTGOING
-                    )
-                )
+                EventBus.getDefault().post(ChatEvent(it, null, ChatEvent.Status.MESSAGE_READ, ChatEvent.Type.OUTGOING))
                 Timber.i("Incoming event : Agent read.")
             }
-
             ChatPayload.TYPING -> chatPayload.transactionId?.let {
-                EventBus.getDefault().post(
-                    ChatEvent(
-                        it, null, ChatEvent.Status.AGENT_TYPING, ChatEvent.Type.INCOMING
-                    )
-                )
+                EventBus.getDefault().post(ChatEvent(it, null, ChatEvent.Status.AGENT_TYPING, ChatEvent.Type.INCOMING))
                 Timber.i("Incoming event : Agent typing...")
             }
-
             else -> processIncomingChat(chatPayload)
         }
     }
 
-
     private fun processIncomingChat(chatPayload: ChatPayload) {
+        val parser: ChatParser = ChatParserImpl(dolphinCore, dolphinAccessToken)
 
-        val parser: ChatParser =
-            ChatParserImpl(dolphinCore, dolphinAccessToken)
-
-        var chat: Chat? = when {
-            chatPayload.message?.matches(REGEX_QUICK_REPLY) == true -> parser.parseQuickReply(
-                chatPayload
-            )
-
-            chatPayload.message?.matches(REGEX_BUTTON) == true -> parser.parseButtonCarousel(
-                chatPayload
-            )
-
+        val chat: Chat? = when {
+            chatPayload.message?.matches(REGEX_QUICK_REPLY) == true -> parser.parseQuickReply(chatPayload)
+            chatPayload.message?.matches(REGEX_BUTTON) == true -> parser.parseButtonCarousel(chatPayload)
             !chatPayload.message.isNullOrEmpty() -> parser.parseTextMessage(chatPayload)
-
-
             !chatPayload.attUrl.isNullOrEmpty() && !chatPayload.attFiletype.isNullOrEmpty() -> when {
-                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_IMAGE) -> parser.parseMedia(
-                    chatPayload, Chat.Type.IMAGE
-                )
-
-                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_VIDEO) -> parser.parseMedia(
-                    chatPayload, Chat.Type.VIDEO
-                )
-
-                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_AUDIO) -> parser.parseMedia(
-                    chatPayload, Chat.Type.AUDIO
-                )
-
+                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_IMAGE) -> parser.parseMedia(chatPayload, Chat.Type.IMAGE)
+                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_VIDEO) -> parser.parseMedia(chatPayload, Chat.Type.VIDEO)
+                chatPayload.attFiletype!!.contains(CONSTANT_TYPE_AUDIO) -> parser.parseMedia(chatPayload, Chat.Type.AUDIO)
                 else -> parser.parseMedia(chatPayload, Chat.Type.DOCUMENT)
             }
-
             else -> null
         }
 
-        EventBus.getDefault().post(
-            ChatEvent(
-                chat = chat, type = ChatEvent.Type.INCOMING, status = ChatEvent.Status.INCOMING
-            )
-        )
-
+        EventBus.getDefault().post(ChatEvent(chat = chat, type = ChatEvent.Type.INCOMING, status = ChatEvent.Status.INCOMING))
         Timber.i("Incoming chat : ${chat.toString()}.")
     }
 
     private var count: Int = 4
 
     private fun sendTriggerMenu() {
-
         if (this.sessionId.isEmpty() && count > 0) {
             Thread.sleep(3_000)
             sendTriggerMenu()
@@ -487,34 +410,25 @@ internal class StompConnector(
         sendChat(buildChatPayload(message, false))
     }
 
-
     private fun buildChatPayload(message: String, triggerMenu: Boolean = false): ChatPayload {
         val result = ChatPayload(
             message = message,
             messageHash = message.generateMD5(),
             sessionId = sessionId,
             token = sessionToken,
-//            customVariables = dolphinProfile.customVariableJsonArray.toString()
         )
 
         if (!triggerMenu) {
             EventBus.getDefault().post(
-                ChatEvent(
-                    "",
-                    generateOutgoingChatText(result),
-                    ChatEvent.Status.INCOMING,
-                    ChatEvent.Type.OUTGOING
-                )
+                ChatEvent("", generateOutgoingChatText(result), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING)
             )
         }
 
         return result
-
     }
 
     private fun generateOutgoingChatText(message: ChatPayload): Chat? {
         val transactionId = message.transactionId?.takeIf { it.isNotEmpty() } ?: return null
-
         val timestamp = Calendar.getInstance().apply { timeInMillis = transactionId.toLong() }.time
 
         return Chat(
@@ -529,7 +443,6 @@ internal class StompConnector(
 
     private fun sendChat(chatPayload: ChatPayload) {
         val disposable = executeWithValidToken { accessToken ->
-            // Encrypt the chat payload with the valid access token
             val encryptedChatPayload: ChatPayload = DolphinMessageChiper.encryptMessage(
                 chatPayload,
                 CryptoHelper.generateCipherKey(dolphinCore.clientSecret, accessToken)
@@ -538,90 +451,54 @@ internal class StompConnector(
             val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
             val encryptedChatPayloadJsonString = gson.toJson(encryptedChatPayload)
 
-            // Prepare headers for Stomp message
             val headers = mutableListOf(
                 StompHeader(StompHeader.DESTINATION, "/app/wmessage"),
                 StompHeader(CONSTANT_ACCESS_TOKEN, accessToken)
             )
 
-            // Create the Stomp message
-            val stompMessage =
-                StompMessage(StompCommand.SEND, headers, encryptedChatPayloadJsonString)
+            val stompMessage = StompMessage(StompCommand.SEND, headers, encryptedChatPayloadJsonString)
 
-            // Add transaction id if it exists
             if (!chatPayload.transactionId.isNullOrEmpty()) {
                 Timber.logThis().d("transaction id : ${chatPayload.transactionId}")
                 headers.add(StompHeader(CONSTANT_TRANSACTION, chatPayload.transactionId))
             }
 
-            // Send the message
             return@executeWithValidToken stompClient.send(stompMessage)
-                .compose(applySchedulers()).toSingleDefault(Unit);
+                .compose(applySchedulers()).toSingleDefault(Unit)
         }
 
-        // Add the disposable to CompositeDisposable for lifecycle management
         compositeDisposable.add(
             disposable.subscribe(
-                { response ->
-                    EventBus.getDefault().post(
-                        ChatEvent(
-                            chatPayload.transactionId,
-                            null,
-                            ChatEvent.Status.MESSAGE_SENT,
-                            ChatEvent.Type.OUTGOING
-                        )
-                    )
-                },
+                { EventBus.getDefault().post(ChatEvent(chatPayload.transactionId, null, ChatEvent.Status.MESSAGE_SENT, ChatEvent.Type.OUTGOING)) },
                 { error ->
-                    EventBus.getDefault().post(
-                        ChatEvent(
-                            chatPayload.transactionId,
-                            null,
-                            ChatEvent.Status.MESSAGE_SEND_FAILED,
-                            ChatEvent.Type.OUTGOING
-                        )
-                    )
+                    EventBus.getDefault().post(ChatEvent(chatPayload.transactionId, null, ChatEvent.Status.MESSAGE_SEND_FAILED, ChatEvent.Type.OUTGOING))
                     Timber.e(error)
                 },
             )
         )
     }
 
-
     fun sendFile(file: File, type: Chat.Type) {
         val chatPayload: ChatPayload = buildMediaChatPayload(file, type)
         val disposable = executeWithValidToken { accessToken ->
-
-            dolphinLiveChatApi
-                .sendFile(
-                    file = file,
-                    type = type,
-                    sessionId = sessionId,
-                    sessionToken = sessionToken,
-                    accessToken = dolphinAccessToken.accessToken ?: accessToken
-                ).observeOn(AndroidSchedulers.mainThread());
+            dolphinLiveChatApi.sendFile(
+                file = file,
+                type = type,
+                sessionId = sessionId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken
+            ).observeOn(AndroidSchedulers.mainThread())
         }
-
 
         compositeDisposable.add(
             disposable.subscribe(
-                { response ->
-                    onSendFile(response, chatPayload)
-                },
+                { response -> onSendFile(response, chatPayload) },
                 { error ->
-                    EventBus.getDefault().post(
-                        ChatEvent(
-                            chatPayload.transactionId,
-                            null,
-                            ChatEvent.Status.MESSAGE_SEND_FAILED,
-                            ChatEvent.Type.OUTGOING
-                        )
-                    )
+                    EventBus.getDefault().post(ChatEvent(chatPayload.transactionId, null, ChatEvent.Status.MESSAGE_SEND_FAILED, ChatEvent.Type.OUTGOING))
                     Timber.e(error)
                 },
             ),
         )
-
     }
 
     private fun onSendFile(response: ResponseBody, chatPayload: ChatPayload) {
@@ -632,19 +509,12 @@ internal class StompConnector(
             chatPayload.attFilename = `object`.getString("filename")
             chatPayload.attFiletype = `object`.getString("filetype")
             chatPayload.attUrl = getAttachmentByUrl(`object`)
-
-            chatPayload.messageHash =
-                "${chatPayload.attFilename}${chatPayload.attFiletype}${chatPayload.attUrl}".generateMD5()
-
+            chatPayload.messageHash = "${chatPayload.attFilename}${chatPayload.attFiletype}${chatPayload.attUrl}".generateMD5()
             sendChat(chatPayload)
         } catch (error: JSONException) {
             Timber.e(error)
             EventBus.getDefault().post(
-                ChatEvent(
-                    errorMessage = "Something went wrong while uploading the file.",
-                    status = ChatEvent.Status.MESSAGE_SEND_FAILED,
-                    type = ChatEvent.Type.OUTGOING,
-                )
+                ChatEvent(errorMessage = "Something went wrong while uploading the file.", status = ChatEvent.Status.MESSAGE_SEND_FAILED, type = ChatEvent.Type.OUTGOING)
             )
         }
     }
@@ -656,22 +526,18 @@ internal class StompConnector(
             obj.getString("filetype").startsWith(CONSTANT_TYPE_VIDEO) -> CONSTANT_TYPE_VIDEO
             else -> CONSTANT_TYPE_DOCUMENT
         }
-
         val filename = obj.getString("filename")
-
         return "%s/webchat/in/%s/%s".format(dolphinCore.channelUrl, type, filename)
     }
 
-
     private fun buildMediaChatPayload(file: File, type: Chat.Type): ChatPayload {
-        val result = ChatPayload(
+        return ChatPayload(
             attUrl = file.path,
             sessionId = sessionId,
             token = sessionToken,
             attFilesize = file.length(),
+            attFiletype = type.name.lowercase()  // ← tambahkan ini
         )
-
-        return result
     }
 
     fun dispose() {
@@ -680,31 +546,23 @@ internal class StompConnector(
 
     private fun <T : Any> executeWithValidToken(action: (String) -> Single<T>): Single<T> {
         return if (isTokenExpired()) {
-
-            getAuthToken()
-                .flatMap { authToken ->
-                    action(authToken)
-                }
+            getAuthToken().flatMap { authToken -> action(authToken) }
         } else {
-            // Token is valid, directly execute the action
             action(dolphinAccessToken.accessToken!!)
         }
     }
 
     private fun getAuthToken(): Single<String> {
-
         return dolphinLiveChatApi.getAccessToken(dolphinAccessToken.refreshToken)
             .observeOn(AndroidSchedulers.mainThread())
             .map { response ->
                 expiredDate = LocalDateTime.now().plusSeconds(response.expiresIn ?: 10)
-                dolphinAccessToken = response;
+                dolphinAccessToken = response
                 response.accessToken.orEmpty()
             }
     }
 
-
     private fun isTokenExpired(): Boolean {
-        return LocalDateTime.now().isAfter(expiredDate);
+        return LocalDateTime.now().isAfter(expiredDate)
     }
-
 }

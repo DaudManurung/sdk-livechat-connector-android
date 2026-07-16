@@ -12,11 +12,11 @@ internal class SharedPreferencesService(context: Context) {
     private val sharedPreferences: SharedPreferences =
         context.getSharedPreferences(SHARED_PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun getStringValueFromSharedPreferences(key : String, defaultValue : String?) {
-        sharedPreferences.getString(key, defaultValue)
+    fun getStringValueFromSharedPreferences(key: String, defaultValue: String?): String? {
+        return sharedPreferences.getString(key, defaultValue)
     }
 
-    fun writeStringValueToSharedPreferences(key : String, value : String) {
+    fun writeStringValueToSharedPreferences(key: String, value: String) {
         sharedPreferences.edit {
             putString(key, value)
             apply()

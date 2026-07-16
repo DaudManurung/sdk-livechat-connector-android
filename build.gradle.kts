@@ -50,8 +50,10 @@ dependencies {
     implementation(libs.rxjava3)
     implementation(libs.timber)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.stomp.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
+
 }
