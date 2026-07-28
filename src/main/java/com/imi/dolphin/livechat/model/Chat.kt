@@ -13,10 +13,13 @@ data class Chat(
     var dolphinAgent: DolphinAgent? = null,
     var buttonCarouselList : List<ButtonCarousel>? = null,
     var quickReplyList: List<QuickReply>? = null,
+    // Terisi kalau `text` mengandung URL survey/feedback (pattern "view=widget", sama seperti
+    // di web). App bisa pakai ini buat nampilin tombol "Rate My Service" di bawah bubble ini.
+    var feedbackFormUrl: String? = null,
 ) : Comparable<Chat> {
 
     enum class State {
-        SENT, SENDING, READ, FAILED
+        SENT, SENDING, READ, FAILED, STREAMING_FIRST, STREAMING, GENERATED
     }
 
     enum class Type {

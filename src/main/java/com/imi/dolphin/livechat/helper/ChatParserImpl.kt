@@ -21,6 +21,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
             text = message.message,
             type = Chat.Type.TEXT,
             createdAt = Date(),
+            feedbackFormUrl = extractFeedbackFormUrl(message.message),
         )
         chat.dolphinAgent = convertMessageToAgent(message)
 
@@ -51,6 +52,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
                 }
                 carousel.title = `object`.getString(CONSTANT_SUBTITLE)
                 carousel.buttonValues = setButtonProperties(`object`.getString("buttonValues"))
+                carousel.buttonActions = parseButtonActions(carousel.buttonValues)
                 carousel.isShown = false
 
                 if (`object`.has(CONSTANT_PICTURE_LINK)) {

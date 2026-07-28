@@ -5,6 +5,7 @@ import com.imi.dolphin.livechat.contract.ChatConnector
 import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.model.QuickReply
 import java.io.File
 
 class ChatConnectorImpl(
@@ -28,5 +29,21 @@ class ChatConnectorImpl(
 
     override fun sendMessage(message: String) {
         stompConnector.sendMessage(message)
+    }
+
+    override fun sendReaction(quickReply: QuickReply) {
+        stompConnector.sendReaction(quickReply)
+    }
+
+    override fun cancelStreaming(transactionId: String) {
+        stompConnector.cancelStreaming(transactionId)
+    }
+
+    override fun setTriggerMenu(menu: String, showTriggerMenu: Boolean) {
+        stompConnector.setTriggerMenu(menu, showTriggerMenu)
+    }
+
+    override fun isHandedOverToAgent(): Boolean {
+        return stompConnector.isHandedOverToAgent()
     }
 }

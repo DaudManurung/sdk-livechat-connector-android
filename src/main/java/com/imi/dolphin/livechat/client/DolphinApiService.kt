@@ -64,4 +64,12 @@ internal interface DolphinApiService {
         @Part("access_token") accessToken: RequestBody?
     ): Single<ResponseBody>
 
+    @POST("/webchat/generating/cancel")
+    @FormUrlEncoded
+    fun cancelGenerating(
+        @FieldMap data: Map<String, String>,
+        @Header("Authorization") auth: String,
+        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
+    ): Single<ResponseBody>
+
 }

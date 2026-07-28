@@ -139,4 +139,19 @@ internal class DolphinLiveChatApiImpl(
         )
     }
 
+    override fun cancelGenerating(
+        transactionId: String, sessionId: String, sessionToken: String, accessToken: String
+    ): Single<ResponseBody> {
+        val data = mapOf(
+            "transactionId" to transactionId,
+            "sessionId" to sessionId,
+            TOKEN to sessionToken,
+            ACCESS_TOKEN to accessToken,
+        )
+
+        return apiService.cancelGenerating(
+            data = data,
+            auth = "$BEARER$accessToken",
+        )
+    }
 }

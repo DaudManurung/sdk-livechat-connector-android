@@ -38,4 +38,11 @@ internal interface DolphinLiveChatApi {
         accessToken: String
     ): Single<ResponseBody>
 
+    fun cancelGenerating(
+        transactionId: String,
+        sessionId: String,
+        sessionToken: String,
+        accessToken: String
+    ): Single<ResponseBody>
+
 }

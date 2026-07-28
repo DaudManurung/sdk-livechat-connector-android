@@ -1,11 +1,14 @@
 package com.imi.dolphin.livechat.helper
 
 import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.ButtonAction
+import com.imi.dolphin.livechat.model.ButtonActionType
 import com.imi.dolphin.livechat.model.ButtonCarousel
 import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.QuickReply
+import com.imi.dolphin.livechat.model.QuickReplyReactionType
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
 import com.imi.dolphin.livechat.model.DolphinAgent
@@ -40,6 +43,107 @@ internal open class BaseChatParser(
 
         val regexQuickReply: Regex = Regex(".*\\{replies.*")
         val regexButtonCarousel: Regex = Regex(".*\\{button.*")
+
+        // --- Pattern untuk klasifikasi ButtonActionType, porting dari renderButton() di web ---
+        private const val CONSTANT_ACTION_NAME = "name"
+        private const val CONSTANT_ACTION_VALUE = "value"
+        private const val MARKER_FORM = "form.client"
+        private const val MARKER_PAYMENT = "payment.client"
+        private const val MARKER_THINK = "think.3dolphins.ai"
+        private const val MARKER_WIDGET = "view=widget"
+
+        // Marker internal server buat automation/bot flow, BUKAN agent manusia beneran
+        // (dipakai buat exclude dari deteksi handover, lihat convertMessageToAgent()).
+        const val CONSTANT_TICKET_AUTOMATION = "ticket-automation"
+
+        // --- Reaction bar (👍/👎): quick reply yang value-nya berupa marker survey ini ---
+        private const val MARKER_LIKE_SURVEY = "{like-survey:"
+        private const val MARKER_DISLIKE_SURVEY = "{dislike-survey:"
+        const val REACTION_EMOJI_LIKE = "👍"
+        const val REACTION_EMOJI_DISLIKE = "👎"
+
+        // Regex generik pendeteksi URL di dalam teks pesan (porting dari urlify() di web),
+        // dipakai buat nemuin link "Rate My Service" (URL yang mengandung "view=widget").
+        private val REGEX_URL_IN_TEXT = Regex(
+            "https?://(www\\.)?[-a-zA-Z0-9@:%.,_+~#=|]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_+.,~#?&/=|]*)" +
+                    "|(www\\.)?[-a-zA-Z0-9@:%.,_+~#=|]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_+.,~#?&/=|]*)"
+        )
+
+        // Sama persis dengan regex isValidUrl() di web (js/chat.js)
+        private val REGEX_VALID_URL =
+            Regex("(http|https)://(\\w+:{0,1}\\w*)?(\\S+)(:[0-9]+)?(/|/([\\w#!:.?+=&%!\\-/]))?")
+
+        // Deteksi sederhana markup HTML mentah (pengganti DOMParser di web, yang tidak tersedia di Android)
+        private val REGEX_HTML_TAG = Regex("<[a-zA-Z][\\s\\S]*>")
+    }
+
+    /**
+     * Parse mentah JSONArray `buttonValues` menjadi list [ButtonAction] yang sudah
+     * terklasifikasi tipenya (deeplink/form/payment/think/widget/html/quick reply).
+     */
+    fun parseButtonActions(buttonValues: JSONArray?): List<ButtonAction> {
+        if (buttonValues == null) return emptyList()
+
+        val actions = mutableListOf<ButtonAction>()
+        for (i in 0 until buttonValues.length()) {
+            val actionObject = buttonValues.optJSONObject(i) ?: continue
+            val name = actionObject.optString(CONSTANT_ACTION_NAME)
+            val value = actionObject.optString(CONSTANT_ACTION_VALUE)
+            actions.add(ButtonAction(name = name, value = value, type = classifyButtonActionType(value)))
+        }
+        return actions
+    }
+
+    private fun classifyButtonActionType(rawValue: String): ButtonActionType {
+        val value = rawValue.trim()
+        return when {
+            isHtmlString(value) -> ButtonActionType.HTML
+            !isValidActionUrl(value) -> ButtonActionType.QUICK_REPLY
+            value.contains(MARKER_FORM) -> ButtonActionType.FORM
+            value.contains(MARKER_PAYMENT) -> ButtonActionType.PAYMENT
+            value.contains(MARKER_THINK) -> ButtonActionType.THINK
+            value.contains(MARKER_WIDGET) -> ButtonActionType.WIDGET
+            else -> ButtonActionType.DEEPLINK
+        }
+    }
+
+    private fun isValidActionUrl(value: String): Boolean = REGEX_VALID_URL.containsMatchIn(value)
+
+    private fun isHtmlString(value: String): Boolean = REGEX_HTML_TAG.containsMatchIn(value)
+
+    /** Klasifikasi apakah sebuah quick reply itu reaction bar (like/dislike) atau quick reply biasa. */
+    fun classifyQuickReplyReaction(value: String): QuickReplyReactionType = when {
+        value.startsWith(MARKER_LIKE_SURVEY) -> QuickReplyReactionType.LIKE
+        value.startsWith(MARKER_DISLIKE_SURVEY) -> QuickReplyReactionType.DISLIKE
+        else -> QuickReplyReactionType.NONE
+    }
+
+    /** Emoji yang ditampilkan buat reaction tertentu, atau null kalau bukan reaction. */
+    fun reactionEmoji(reactionType: QuickReplyReactionType): String? = when (reactionType) {
+        QuickReplyReactionType.LIKE -> REACTION_EMOJI_LIKE
+        QuickReplyReactionType.DISLIKE -> REACTION_EMOJI_DISLIKE
+        QuickReplyReactionType.NONE -> null
+    }
+
+    /**
+     * Kalau teks pesan mentah ini sebenarnya reaction bar yang tersimpan sebagai history
+     * (mis. ticket.message == "{like-survey:xxxx}"), kembalikan emoji penggantinya.
+     * Null kalau teks ini bukan reaction survey.
+     */
+    fun reactionEmojiFromRawMessage(rawMessage: String?): String? {
+        if (rawMessage.isNullOrEmpty()) return null
+        return reactionEmoji(classifyQuickReplyReaction(rawMessage))
+    }
+
+    /**
+     * Cari URL "Rate My Service" (mengandung "view=widget") di dalam sebuah teks pesan.
+     * Null kalau tidak ada URL semacam itu di teks tersebut.
+     */
+    fun extractFeedbackFormUrl(text: String?): String? {
+        if (text.isNullOrEmpty()) return null
+        return REGEX_URL_IN_TEXT.findAll(text)
+            .map { it.value }
+            .firstOrNull { it.contains(MARKER_WIDGET) }
     }
 
     fun setButtonProperties(`object`: String): JSONArray {
@@ -86,7 +190,13 @@ internal open class BaseChatParser(
                 val quickReply =
                     replyText.split(QUICK_REPLY_SEPARATOR.toRegex()).dropLastWhile { it.isEmpty() }
                         .toTypedArray()
-                quickReplies.add(QuickReply(quickReply[0], quickReply[1]))
+                quickReplies.add(
+                    QuickReply(
+                        label = quickReply[0],
+                        value = quickReply[1],
+                        reactionType = classifyQuickReplyReaction(quickReply[1])
+                    )
+                )
             } else {
                 prefix = replyText.lastIndexOf("title=")
                 chat.text = replyText.substring(prefix + 6)
@@ -120,11 +230,13 @@ internal open class BaseChatParser(
                 }
 
 
+                val rawButtonValues = setButtonProperties(`object`.optString("buttonValues"))
                 val carousel = ButtonCarousel(
                     id = getId(),
                     title = `object`.optString(CONSTANT_TITLE),
                     subTitle = `object`.optString(CONSTANT_SUBTITLE),
-                    buttonValues = setButtonProperties(`object`.optString("buttonValues")),
+                    buttonValues = rawButtonValues,
+                    buttonActions = parseButtonActions(rawButtonValues),
                     pictureLink = if (`object`.has(CONSTANT_PICTURE_LINK)) setButtonPictureLink(
                         `object`.optString(
                             CONSTANT_PICTURE_LINK
@@ -232,12 +344,21 @@ internal open class BaseChatParser(
     }
 
     fun convertMessageToAgent(message: ChatPayload): DolphinAgent {
-        val agent = DolphinAgent()
+        // FIX: sebelumnya kode ini cek `agent.userId`/`agent.name`/`agent.avatar` yang baru saja
+        // dibuat dari `DolphinAgent()` (selalu null/kosong), bukan `message.xxx` yang datang dari
+        // server. Akibatnya agent.name SELALU jatuh ke fallback "bot", walau pesannya sebenarnya
+        // dari agent manusia. Ini yang bikin handover nggak pernah kedetek.
+        //
+        // isHumanAgent = true kalau agentName ada isinya DAN bukan "ticket-automation"
+        // (marker internal buat automation/bot, bukan agent manusia beneran) — mengikuti logic
+        // di web (incomingMessage(): isEmptyData(payload.agentName) && payload.agent !== "ticket-automation").
+        val isHumanAgent = !message.agentName.isNullOrEmpty() && message.agent != CONSTANT_TICKET_AUTOMATION
 
-        agent.userId = if (!agent.userId.isNullOrEmpty()) message.agent else "bot"
-        agent.name = if (!agent.name.isNullOrEmpty()) message.agentName else "bot"
-        agent.avatar = if (!agent.avatar.isNullOrEmpty()) message.agentAvatar else ""
-
-        return agent
+        return DolphinAgent(
+            userId = message.agent ?: "bot",
+            name = if (isHumanAgent) message.agentName else "bot",
+            avatar = message.agentAvatar.orEmpty(),
+            isHumanAgent = isHumanAgent
+        )
     }
 }

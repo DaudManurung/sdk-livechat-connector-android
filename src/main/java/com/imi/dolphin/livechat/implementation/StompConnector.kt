@@ -20,11 +20,13 @@ import com.imi.dolphin.livechat.helper.TimberHelper
 import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.DolphinAccessToken
+import com.imi.dolphin.livechat.model.DolphinAgent
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
-import com.imi.dolphin.livechat.model.event.ChatEvent
+import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
+import com.imi.dolphin.livechat.model.event.HandoverEvent
 import com.imi.dolphin.livechat.model.event.QueueEvent
 import com.imi.dolphin.livechat.model.event.Status
 import com.imi.dolphin.livechat.service.DolphinLiveChatApi
@@ -36,7 +38,6 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.ResponseBody
 import org.greenrobot.eventbus.EventBus
-import org.json.JSONException
 import org.json.JSONObject
 import timber.log.Timber
 import ua.naiksoftware.stomp.Stomp
@@ -73,7 +74,9 @@ internal class StompConnector(
     private var dolphinAccessToken: DolphinAccessToken = DolphinAccessToken()
     private val dolphinLiveChatApi: DolphinLiveChatApi = DolphinLiveChatApiImpl(dolphinCore)
 
-    private val chatHistoryParser: ChatHistoryParser =
+    // Tipe konkret (bukan interface ChatHistoryParser) supaya field `dolphinCore` di BaseChatParser
+    // bisa diakses & disinkronkan ulang saat trigger menu di-override lewat setTriggerMenu().
+    private val chatHistoryParser: ChatHistoryParserImpl =
         ChatHistoryParserImpl(dolphinCore, dolphinAccessToken)
 
     private lateinit var stompClient: StompClient
@@ -82,12 +85,27 @@ internal class StompConnector(
     private var sessionUid: String = ""
     var expiredDate = LocalDateTime.now()
 
+    // State trigger menu yang aktif untuk sesi ini. Defaultnya diambil dari DolphinCore
+    // (konfigurasi awal SDK), tapi bisa di-override oleh aplikasi lewat setTriggerMenu()
+    // SEBELUM connect() dipanggil — mirip pola `Chat.triggerMenu = menuValue` di web saat
+    // icon chat diklik dengan menu tertentu.
+    private var currentTriggerMenu: String? = dolphinCore.triggerMenu
+    private var currentShowTriggerMenu: Boolean = dolphinCore.showTriggerMenu
+
+    // Menyimpan status handover terkini: apakah sesi ini sedang ditangani agent manusia.
+    // Dipakai buat detect TRANSISI (bot->agent / agent->bot) supaya HandoverEvent cuma
+    // di-post sekali per transisi, bukan berulang di tiap pesan. Lihat checkAndEmitHandover().
+    private var handedOverToAgent: Boolean = false
+
     private fun disconnect() {
         compositeDisposable.dispose()
         stompClient.takeIf { it.isConnected }?.run {
             disconnect()
         }
         resetCompositeDisposable()
+        // Sesi baru selalu dianggap mulai dari bot lagi, biar handover ke-detect ulang
+        // dengan benar kalau user connect() lagi (bukan ke-carry dari sesi sebelumnya).
+        handedOverToAgent = false
     }
 
     private fun resetCompositeDisposable() {
@@ -386,9 +404,51 @@ internal class StompConnector(
             else -> null
         }
 
+        // === FIX STREAMING ===
+        // Server ngirim beberapa payload utk transactionId yang SAMA saat AI generate jawaban.
+        // messageType nentuin fase-nya: chunk pertama, chunk lanjutan, atau chunk terakhir (final).
+        // chat.id udah == transactionId (di-set parseTextMessage), jadi app bisa update
+        // bubble yang sama, bukan bikin bubble baru tiap chunk masuk.
+        chat?.state = when (chatPayload.messageType) {
+            ChatPayload.MESSAGE_TYPE_STREAMING_FIRST -> Chat.State.STREAMING_FIRST
+            ChatPayload.MESSAGE_TYPE_STREAMING -> Chat.State.STREAMING
+            ChatPayload.MESSAGE_TYPE_GENERATED -> Chat.State.GENERATED
+            else -> chat?.state
+        }
+
         EventBus.getDefault().post(ChatEvent(chat = chat, type = ChatEvent.Type.INCOMING, status = ChatEvent.Status.INCOMING))
-        Timber.i("Incoming chat : ${chat.toString()}.")
+        Timber.i("Incoming chat : ${chat.toString()}. messageType=${chatPayload.messageType}, state=${chat?.state}")
+
+        chat?.dolphinAgent?.let { agent -> checkAndEmitHandover(agent, chatPayload.transactionId) }
     }
+
+    /**
+     * Bandingkan status agent pesan yang baru masuk dengan status sesi saat ini.
+     * Kalau ada perubahan (bot->agent atau agent->bot), post HandoverEvent SEKALI
+     * dan update state `handedOverToAgent`. Kalau statusnya sama seperti sebelumnya
+     * (mis. masih sama-sama ditangani agent yang sama), tidak akan post apa pun lagi.
+     */
+    private fun checkAndEmitHandover(agent: DolphinAgent, transactionId: String?) {
+        if (agent.isHumanAgent && !handedOverToAgent) {
+            handedOverToAgent = true
+            Timber.i("Handover terjadi: sesi dialihkan ke agent manusia (${agent.name})")
+            EventBus.getDefault().post(
+                HandoverEvent(
+                    toHumanAgent = true,
+                    agentName = agent.name,
+                    agentAvatar = agent.avatar,
+                    transactionId = transactionId
+                )
+            )
+        } else if (!agent.isHumanAgent && handedOverToAgent) {
+            handedOverToAgent = false
+            Timber.i("Handover selesai: sesi kembali ditangani bot")
+            EventBus.getDefault().post(HandoverEvent(toHumanAgent = false, transactionId = transactionId))
+        }
+    }
+
+    /** Query status handover terkini tanpa perlu nunggu HandoverEvent berikutnya. */
+    fun isHandedOverToAgent(): Boolean = handedOverToAgent
 
     private var count: Int = 4
 
@@ -399,18 +459,62 @@ internal class StompConnector(
             count--
         }
 
-        if (dolphinCore.showTriggerMenu) {
-            if (!dolphinCore.triggerMenu.isNullOrEmpty()) {
-                sendChat(buildChatPayload(dolphinCore.triggerMenu, true))
+        if (currentShowTriggerMenu) {
+            if (!currentTriggerMenu.isNullOrEmpty()) {
+                sendChat(buildChatPayload(currentTriggerMenu!!, true))
             }
         }
+    }
+
+    /**
+     * Override trigger menu untuk sesi yang akan datang. Panggil ini SEBELUM connect().
+     * Setelah sessionId terbentuk, sendTriggerMenu() sudah otomatis terpanggil di
+     * onReceiveMessageStomp(), jadi mengubah nilai ini di tengah sesi tidak akan
+     * mengirim ulang trigger menu untuk sesi yang sedang berjalan.
+     *
+     * @param menu teks menu/topik yang mau dikirim otomatis begitu chat connect,
+     *             sama seperti `Chat.triggerMenu` di web.
+     * @param showTriggerMenu default true karena kalau aplikasi memanggil ini,
+     *             maksudnya memang ingin trigger menu aktif.
+     */
+    fun setTriggerMenu(menu: String, showTriggerMenu: Boolean = true) {
+        if (sessionId.isNotEmpty()) {
+            Timber.w(
+                "setTriggerMenu dipanggil setelah sesi sudah terbentuk (sessionId sudah ada). " +
+                        "Trigger menu tidak akan otomatis terkirim untuk sesi yang sedang berjalan — " +
+                        "panggil setTriggerMenu() SEBELUM connect()."
+            )
+        }
+
+        currentTriggerMenu = menu
+        currentShowTriggerMenu = showTriggerMenu
+
+        // Sinkronkan juga ke chatHistoryParser supaya saat history lama di-render,
+        // pesan trigger menu ini tetap konsisten difilter/ditampilkan sesuai showTriggerMenu.
+        chatHistoryParser.dolphinCore = chatHistoryParser.dolphinCore.copy(
+            triggerMenu = menu,
+            showTriggerMenu = showTriggerMenu
+        )
+
+        Timber.d("Trigger menu di-set: menu=\"$menu\", showTriggerMenu=$showTriggerMenu")
     }
 
     fun sendMessage(message: String) {
         sendChat(buildChatPayload(message, false))
     }
 
-    private fun buildChatPayload(message: String, triggerMenu: Boolean = false): ChatPayload {
+    /**
+     * Kirim reaction bar (👍/👎) yang didapat dari QuickReply.reactionType.
+     * Payload asli (mis. "{like-survey:xxxx}") tetap yang dikirim ke server (server yang
+     * butuh format itu), tapi bubble outgoing yang ditampilkan ke user pakai emoji
+     * (👍/👎), bukan payload mentahnya — mirip cara history merender reaction jadi emoji.
+     */
+    fun sendReaction(quickReply: QuickReply) {
+        val displayText = reactionEmoji(quickReply.reactionType) ?: quickReply.label
+        sendChat(buildChatPayload(quickReply.value, false, displayText))
+    }
+
+    private fun buildChatPayload(message: String, triggerMenu: Boolean = false, displayText: String? = null): ChatPayload {
         val result = ChatPayload(
             message = message,
             messageHash = message.generateMD5(),
@@ -420,21 +524,21 @@ internal class StompConnector(
 
         if (!triggerMenu) {
             EventBus.getDefault().post(
-                ChatEvent("", generateOutgoingChatText(result), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING)
+                ChatEvent("", generateOutgoingChatText(result, displayText), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING)
             )
         }
 
         return result
     }
 
-    private fun generateOutgoingChatText(message: ChatPayload): Chat? {
+    private fun generateOutgoingChatText(message: ChatPayload, displayText: String? = null): Chat? {
         val transactionId = message.transactionId?.takeIf { it.isNotEmpty() } ?: return null
         val timestamp = Calendar.getInstance().apply { timeInMillis = transactionId.toLong() }.time
 
         return Chat(
             id = transactionId,
             answer = false,
-            text = message.message,
+            text = displayText ?: message.message,
             type = Chat.Type.TEXT,
             createdAt = timestamp,
             state = Chat.State.SENDING
@@ -501,9 +605,53 @@ internal class StompConnector(
         )
     }
 
+    fun cancelStreaming(transactionId: String) {
+        val disposable = executeWithValidToken { accessToken ->
+            dolphinLiveChatApi.cancelGenerating(
+                transactionId = transactionId,
+                sessionId = sessionId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken
+            ).observeOn(AndroidSchedulers.mainThread())
+        }
+
+        compositeDisposable.add(
+            disposable.subscribe(
+                {
+                    Timber.d("Streaming cancelled for transactionId: $transactionId")
+                    // Server biasanya balas GENERATED lewat STOMP setelah cancel diproses,
+                    // yang otomatis nge-freeze bubble ini di processIncomingChat().
+                    // Kalau server TIDAK ngirim event penutup, tandain selesai secara lokal juga:
+                    EventBus.getDefault().post(
+                        ChatEvent(
+                            chatId = transactionId,
+                            chat = Chat(id = transactionId, state = Chat.State.GENERATED),
+                            status = ChatEvent.Status.INCOMING,
+                            type = ChatEvent.Type.INCOMING
+                        )
+                    )
+                },
+                { error -> Timber.e(error, "Failed to cancel streaming for transactionId: $transactionId") },
+            )
+        )
+    }
     private fun onSendFile(response: ResponseBody, chatPayload: ChatPayload) {
+        // Simpan body mentah dulu sebelum diproses, supaya bisa dilog kalau parsing gagal.
+        // response.string() cuma bisa dibaca sekali, jadi wajib ditampung ke variabel.
+        val rawResponse = try {
+            response.string()
+        } catch (error: Exception) {
+            Timber.e(error, "Failed to read upload response body")
+            EventBus.getDefault().post(
+                ChatEvent(chatPayload.transactionId, null, ChatEvent.Status.MESSAGE_SEND_FAILED, ChatEvent.Type.OUTGOING, "Failed to read upload response.")
+            )
+            return
+        }
+
+        Timber.d("sendFile raw upload response: $rawResponse")
+
         try {
-            val bucketLink: ByteArray = Base64.getDecoder().decode(response.string())
+            val bucketLink: ByteArray = Base64.getDecoder().decode(rawResponse)
             val `object` = JSONObject(String(bucketLink))
             chatPayload.attFilepath = `object`.getString("filepath")
             chatPayload.attFilename = `object`.getString("filename")
@@ -511,10 +659,14 @@ internal class StompConnector(
             chatPayload.attUrl = getAttachmentByUrl(`object`)
             chatPayload.messageHash = "${chatPayload.attFilename}${chatPayload.attFiletype}${chatPayload.attUrl}".generateMD5()
             sendChat(chatPayload)
-        } catch (error: JSONException) {
-            Timber.e(error)
+        } catch (error: Exception) {
+            // Sebelumnya cuma catch (error: JSONException), jadi kalau response bukan
+            // base64 yang valid (IllegalArgumentException dari Base64.getDecoder()),
+            // exception itu lolos dari catch block ini dan sendChat() tidak pernah
+            // dipanggil - attachment gagal terkirim tanpa error yang terlihat sama sekali.
+            Timber.e(error, "Failed to parse upload response: $rawResponse")
             EventBus.getDefault().post(
-                ChatEvent(errorMessage = "Something went wrong while uploading the file.", status = ChatEvent.Status.MESSAGE_SEND_FAILED, type = ChatEvent.Type.OUTGOING)
+                ChatEvent(chatPayload.transactionId, null, ChatEvent.Status.MESSAGE_SEND_FAILED, ChatEvent.Type.OUTGOING, "Something went wrong while uploading the file.")
             )
         }
     }

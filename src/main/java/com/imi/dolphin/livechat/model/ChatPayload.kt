@@ -27,10 +27,15 @@ internal data class ChatPayload(
     @Encrypt var transactionId: String? = System.currentTimeMillis().toString(),
     var language: String? = null,
     var customVariables: String? = null,
+    var messageType: String? = null,
 ) {
     companion object {
         const val DISCONNECT = "disconnect"
         const val READ = "read"
         const val TYPING = "typing"
+
+        const val MESSAGE_TYPE_STREAMING_FIRST = "streaming_first"
+        const val MESSAGE_TYPE_STREAMING = "streaming"
+        const val MESSAGE_TYPE_GENERATED = "generated"
     }
 }
