@@ -16,6 +16,11 @@ data class Chat(
     // Terisi kalau `text` mengandung URL survey/feedback (pattern "view=widget", sama seperti
     // di web). App bisa pakai ini buat nampilin tombol "Rate My Service" di bawah bubble ini.
     var feedbackFormUrl: String? = null,
+    // Terisi kalau bot ngirim marker {showSummaryButton=true} (atau nggak ngirim marker
+    // sama sekali, karena default-nya true seperti di web) di teks jawabannya, sambil
+    // fitur enableSummaryDocument di DolphinCore aktif. App bisa pakai ini buat nampilin
+    // tombol "Document Library" di bawah bubble ini.
+    var showDocumentLibrary: Boolean = false,
 ) : Comparable<Chat> {
 
     enum class State {

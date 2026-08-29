@@ -69,6 +69,14 @@ internal open class BaseChatParser(
                     "|(www\\.)?[-a-zA-Z0-9@:%.,_+~#=|]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_+.,~#?&/=|]*)"
         )
 
+        // --- Document Library / Summary Document ---
+        // Marker yang diselipkan bot di akhir teks jawaban, porting dari parseSummaryDocument()
+        // & parseToglleBotPro() di web. Keduanya perlu dibersihkan dari teks yang ditampilkan
+        // ke user, walau saat ini SDK cuma expose state showSummaryButton-nya (bot pro toggle
+        // belum diimplementasikan, tapi marker-nya tetap dibuang biar nggak bocor jadi teks mentah).
+        private val REGEX_SUMMARY_BUTTON = Regex("\\{showSummaryButton=(true|false)\\}", RegexOption.IGNORE_CASE)
+        private val REGEX_WEB_SEARCH_BUTTON = Regex("\\{showWebSearchButton=(true|false)\\}", RegexOption.IGNORE_CASE)
+
         // Sama persis dengan regex isValidUrl() di web (js/chat.js)
         private val REGEX_VALID_URL =
             Regex("(http|https)://(\\w+:{0,1}\\w*)?(\\S+)(:[0-9]+)?(/|/([\\w#!:.?+=&%!\\-/]))?")
@@ -144,6 +152,26 @@ internal open class BaseChatParser(
         return REGEX_URL_IN_TEXT.findAll(text)
             .map { it.value }
             .firstOrNull { it.contains(MARKER_WIDGET) }
+    }
+
+    /**
+     * Cek & bersihkan marker `{showSummaryButton=true|false}` (dan `{showWebSearchButton=...}`,
+     * biar nggak bocor jadi teks mentah) dari sebuah teks pesan bot.
+     *
+     * Sama persis dengan parseSummaryDocument() di web: kalau markernya nggak ada sama
+     * sekali, DEFAULT-nya tetap true (tombol Document Library tetap tampil) — cuma
+     * `{showSummaryButton=false}` eksplisit yang menyembunyikannya.
+     *
+     * @return Pair(teks yang sudah dibersihkan dari marker, showDocumentLibrary)
+     */
+    fun extractShowDocumentLibrary(rawText: String?): Pair<String?, Boolean> {
+        if (rawText.isNullOrEmpty()) return rawText to true
+
+        val match = REGEX_SUMMARY_BUTTON.find(rawText)
+        val cleaned = rawText.replace(REGEX_SUMMARY_BUTTON, "").replace(REGEX_WEB_SEARCH_BUTTON, "").trim()
+        val show = match?.groupValues?.get(1)?.equals("true", ignoreCase = true) ?: true
+
+        return cleaned to show
     }
 
     fun setButtonProperties(`object`: String): JSONArray {

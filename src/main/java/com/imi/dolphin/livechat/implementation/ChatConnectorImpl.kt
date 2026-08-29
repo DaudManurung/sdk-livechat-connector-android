@@ -46,4 +46,20 @@ class ChatConnectorImpl(
     override fun isHandedOverToAgent(): Boolean {
         return stompConnector.isHandedOverToAgent()
     }
+
+    override fun getSummaryDocumentList(page: Int, size: Int, search: String, showUserDocs: Boolean) {
+        stompConnector.getSummaryDocumentList(page, size, search, showUserDocs)
+    }
+
+    override fun uploadSummaryDocument(file: File) {
+        stompConnector.uploadSummaryDocument(file)
+    }
+
+    override fun deleteSummaryDocument(documentId: String) {
+        stompConnector.deleteSummaryDocument(documentId)
+    }
+
+    override fun sendSummaryDocument(documentId: String, message: String) {
+        stompConnector.sendSummaryDocument(documentId, message)
+    }
 }

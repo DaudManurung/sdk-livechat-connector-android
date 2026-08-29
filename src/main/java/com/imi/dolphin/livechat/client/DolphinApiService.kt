@@ -72,4 +72,30 @@ internal interface DolphinApiService {
         @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
     ): Single<ResponseBody>
 
+    // --- Document Library / Summary Document ---
+
+    @POST("/webchat/summary/document")
+    @FormUrlEncoded
+    fun getSummaryDocumentList(
+        @FieldMap data: Map<String, String>,
+        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
+    ): Single<ResponseBody>
+
+    @Multipart
+    @POST("/webchat/summary/document/upload")
+    fun uploadSummaryDocument(
+        @Header("Authorization") auth: String?,
+        @Part file: MultipartBody.Part?,
+        @Part("token") token: RequestBody?,
+        @Part("access_token") accessToken: RequestBody?,
+        @Part("contactid") contactId: RequestBody?,
+    ): Single<ResponseBody>
+
+    @POST("/webchat/summary/document/delete")
+    @FormUrlEncoded
+    fun deleteSummaryDocument(
+        @FieldMap data: Map<String, String>,
+        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
+    ): Single<ResponseBody>
+
 }

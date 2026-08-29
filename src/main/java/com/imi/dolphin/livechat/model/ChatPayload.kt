@@ -28,6 +28,10 @@ internal data class ChatPayload(
     var language: String? = null,
     var customVariables: String? = null,
     var messageType: String? = null,
+    // Diisi saat user tap "SUMMARY" pada dokumen tertentu di Document Library, supaya
+    // bot menjawab berdasarkan dokumen itu. TIDAK di-@Encrypt karena di web pun field
+    // ini dikirim plain (lihat encrypt() di chat.js — documentId tidak ada di whitelist-nya).
+    var documentId: String? = null,
 ) {
     companion object {
         const val DISCONNECT = "disconnect"

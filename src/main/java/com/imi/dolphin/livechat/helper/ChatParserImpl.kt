@@ -15,13 +15,23 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
 
 
     override fun parseTextMessage(message: ChatPayload): Chat {
+        // Marker {showSummaryButton=...} cuma diproses & dibersihkan kalau fitur Document
+        // Library aktif, persis seperti `if (Chat.enable_summary_document) payload.message =
+        // parseSummaryDocument(payload.message);` di web.
+        val (cleanedText, showDocumentLibrary) = if (dolphinCore.enableSummaryDocument) {
+            extractShowDocumentLibrary(message.message)
+        } else {
+            message.message to false
+        }
+
         val chat = Chat(
             id = message.transactionId ?: System.currentTimeMillis().toString(),
             answer = message.outbound ?: false,
-            text = message.message,
+            text = cleanedText,
             type = Chat.Type.TEXT,
             createdAt = Date(),
-            feedbackFormUrl = extractFeedbackFormUrl(message.message),
+            feedbackFormUrl = extractFeedbackFormUrl(cleanedText),
+            showDocumentLibrary = showDocumentLibrary,
         )
         chat.dolphinAgent = convertMessageToAgent(message)
 

@@ -24,11 +24,15 @@ import com.imi.dolphin.livechat.model.DolphinAgent
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 import com.imi.dolphin.livechat.model.QuickReply
+import com.imi.dolphin.livechat.model.event.ChatEvent
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
 import com.imi.dolphin.livechat.model.event.HandoverEvent
 import com.imi.dolphin.livechat.model.event.QueueEvent
 import com.imi.dolphin.livechat.model.event.Status
+import com.imi.dolphin.livechat.model.event.SummaryDocumentDeleteEvent
+import com.imi.dolphin.livechat.model.event.SummaryDocumentListEvent
+import com.imi.dolphin.livechat.model.event.SummaryDocumentUploadEvent
 import com.imi.dolphin.livechat.service.DolphinLiveChatApi
 import com.imi.dolphin.livechat.service.DolphinLiveChatApiImpl
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
@@ -510,7 +514,7 @@ internal class StompConnector(
      * (👍/👎), bukan payload mentahnya — mirip cara history merender reaction jadi emoji.
      */
     fun sendReaction(quickReply: QuickReply) {
-        val displayText = reactionEmoji(quickReply.reactionType) ?: quickReply.label
+        val displayText = chatHistoryParser.reactionEmoji(quickReply.reactionType) ?: quickReply.label
         sendChat(buildChatPayload(quickReply.value, false, displayText))
     }
 
@@ -634,6 +638,121 @@ internal class StompConnector(
                 { error -> Timber.e(error, "Failed to cancel streaming for transactionId: $transactionId") },
             )
         )
+    }
+
+    // --- Document Library / Summary Document ---
+
+    /**
+     * Load daftar dokumen di Document Library, hasilnya dikirim lewat SummaryDocumentListEvent.
+     * @param page halaman ke berapa (mulai dari 1, bukan 0 — konversi ke offset dilakukan di sini)
+     * @param size jumlah item per halaman, default dari DolphinCore.summaryDocumentSizeList
+     * @param search kata kunci pencarian, kosongkan kalau tidak perlu filter
+     * @param showUserDocs true = ikut tampilkan dokumen yang di-upload user ini juga
+     */
+    fun getSummaryDocumentList(
+        page: Int = 1,
+        size: Int = dolphinCore.summaryDocumentSizeList,
+        search: String = "",
+        showUserDocs: Boolean = true,
+    ) {
+        val socialId = resolveSummaryDocumentSocialId()
+        val disposable = executeWithValidToken { accessToken ->
+            dolphinLiveChatApi.getSummaryDocumentList(
+                token = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken,
+                contactId = socialId,
+                page = (page - 1) * size,
+                size = size,
+                showUserDocs = showUserDocs,
+                search = search,
+            ).observeOn(AndroidSchedulers.mainThread())
+        }
+
+        compositeDisposable.add(
+            disposable.subscribe(
+                { result ->
+                    EventBus.getDefault().post(
+                        SummaryDocumentListEvent(Status.SUCCESS, result.documents, result.totalResults)
+                    )
+                },
+                { error ->
+                    Timber.e(error, "Gagal load Document Library list")
+                    EventBus.getDefault().post(SummaryDocumentListEvent(Status.FAILED, message = error.localizedMessage))
+                },
+            )
+        )
+    }
+
+    /** Upload dokumen baru ke Document Library. Hasilnya dikirim lewat SummaryDocumentUploadEvent. */
+    fun uploadSummaryDocument(file: File) {
+        val socialId = resolveSummaryDocumentSocialId()
+        val disposable = executeWithValidToken { accessToken ->
+            dolphinLiveChatApi.uploadSummaryDocument(
+                file = file,
+                token = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken,
+                contactId = socialId,
+            ).observeOn(AndroidSchedulers.mainThread())
+        }
+
+        compositeDisposable.add(
+            disposable.subscribe(
+                { EventBus.getDefault().post(SummaryDocumentUploadEvent(Status.SUCCESS)) },
+                { error ->
+                    Timber.e(error, "Gagal upload dokumen ke Document Library")
+                    EventBus.getDefault().post(SummaryDocumentUploadEvent(Status.FAILED, error.localizedMessage))
+                },
+            )
+        )
+    }
+
+    /** Hapus dokumen dari Document Library. Hasilnya dikirim lewat SummaryDocumentDeleteEvent. */
+    fun deleteSummaryDocument(documentId: String) {
+        val socialId = resolveSummaryDocumentSocialId()
+        val disposable = executeWithValidToken { accessToken ->
+            dolphinLiveChatApi.deleteSummaryDocument(
+                token = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken,
+                contactId = socialId,
+                documentId = documentId,
+            ).observeOn(AndroidSchedulers.mainThread())
+        }
+
+        compositeDisposable.add(
+            disposable.subscribe(
+                { EventBus.getDefault().post(SummaryDocumentDeleteEvent(Status.SUCCESS, documentId)) },
+                { error ->
+                    Timber.e(error, "Gagal hapus dokumen $documentId dari Document Library")
+                    EventBus.getDefault().post(SummaryDocumentDeleteEvent(Status.FAILED, documentId, error.localizedMessage))
+                },
+            )
+        )
+    }
+
+    /**
+     * Kirim pesan "SUMMARY" utk dokumen tertentu — bot akan menjawab berdasarkan dokumen
+     * itu (bukan free text biasa). Mengirim ChatPayload.documentId, mengikuti sendSummaryDocument()
+     * di web. Prefix pesan otomatis pakai DolphinCore.summaryDocumentMessage kalau ada.
+     */
+    fun sendSummaryDocument(documentId: String, message: String) {
+        val finalMessage = if (dolphinCore.summaryDocumentMessage.isNotEmpty()) {
+            "${dolphinCore.summaryDocumentMessage} $message"
+        } else {
+            message
+        }
+
+        val chatPayload = buildChatPayload(finalMessage, false)
+        chatPayload.documentId = documentId
+        sendChat(chatPayload)
+    }
+
+    /**
+     * Resolve identitas dipakai buat panggilan API Document Library, mengikuti logic
+     * socialId di web: pakai customerId kalau ada, kalau nggak jatuh ke phone-username.
+     */
+    private fun resolveSummaryDocumentSocialId(): String {
+        val customerId = dolphinProfile.customerId
+        return if (!customerId.isNullOrEmpty()) customerId else "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
     }
     private fun onSendFile(response: ResponseBody, chatPayload: ChatPayload) {
         // Simpan body mentah dulu sebelum diproses, supaya bisa dilog kalau parsing gagal.

@@ -45,4 +45,18 @@ interface ChatConnector {
      */
     fun isHandedOverToAgent() : Boolean
 
+    // --- Document Library / Summary Document ---
+
+    /** Load daftar dokumen Document Library. Hasil dikirim lewat SummaryDocumentListEvent. */
+    fun getSummaryDocumentList(page: Int = 1, size: Int = 5, search: String = "", showUserDocs: Boolean = true)
+
+    /** Upload dokumen baru ke Document Library. Hasil dikirim lewat SummaryDocumentUploadEvent. */
+    fun uploadSummaryDocument(file: File)
+
+    /** Hapus dokumen dari Document Library. Hasil dikirim lewat SummaryDocumentDeleteEvent. */
+    fun deleteSummaryDocument(documentId: String)
+
+    /** Minta bot menjawab berdasarkan dokumen tertentu (tombol "SUMMARY" di Document Library). */
+    fun sendSummaryDocument(documentId: String, message: String)
+
 }

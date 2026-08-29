@@ -4,6 +4,7 @@ import android.provider.ContactsContract.CommonDataKinds.Email
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.SummaryDocumentListResult
 import io.reactivex.rxjava3.core.Single
 import okhttp3.ResponseBody
 import java.io.File
@@ -43,6 +44,32 @@ internal interface DolphinLiveChatApi {
         sessionId: String,
         sessionToken: String,
         accessToken: String
+    ): Single<ResponseBody>
+
+    // --- Document Library / Summary Document ---
+
+    fun getSummaryDocumentList(
+        token: String,
+        accessToken: String,
+        contactId: String,
+        page: Int,
+        size: Int,
+        showUserDocs: Boolean,
+        search: String
+    ): Single<SummaryDocumentListResult>
+
+    fun uploadSummaryDocument(
+        file: File,
+        token: String,
+        accessToken: String,
+        contactId: String
+    ): Single<ResponseBody>
+
+    fun deleteSummaryDocument(
+        token: String,
+        accessToken: String,
+        contactId: String,
+        documentId: String
     ): Single<ResponseBody>
 
 }
