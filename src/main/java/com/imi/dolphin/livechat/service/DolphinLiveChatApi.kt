@@ -45,4 +45,45 @@ internal interface DolphinLiveChatApi {
         accessToken: String
     ): Single<ResponseBody>
 
+    /**
+     * Ambil `chat_id` generative dari server, dibutuhkan sebagai `id` saat kirim rating.
+     * Internally chain 2 API: idWithSocialId -> contactId, lalu generative/id -> chat_id
+     * (persis alur di web bundle).
+     */
+    fun getGenerativeChatId(
+        socialId: String,
+        sessionToken: String,
+        accessToken: String
+    ): Single<String>
+
+    fun sendGenerativeRating(
+        generativeChatId: String,
+        rating: String?,
+        ratingFeedback: String?,
+        sessionToken: String,
+        accessToken: String
+    ): Single<ResponseBody>
+
+    /**
+     * Ambil list chat yang di-favorite user. Hasilnya berupa page (0-based).
+     * Porting dari endpoint GET /apiv1/graph/generative/history?favorite=true di web.
+     */
+    fun getFavoriteChats(
+        sessionId: String,
+        generativeConfigId: String,
+        page: Int = 0,
+        search: String? = null,
+    ): Single<ResponseBody>
+
+    /**
+     * Toggle favorite sebuah chat generative (add atau remove).
+     * Pakai endpoint PATCH /apiv1/graph/generative/chat — endpoint yang sama dengan rating.
+     * `isFavorite` = true untuk add, false untuk remove.
+     */
+    fun toggleFavoriteChat(
+        generativeChatId: String,
+        isFavorite: Boolean,
+        accessToken: String,
+    ): Single<ResponseBody>
+
 }

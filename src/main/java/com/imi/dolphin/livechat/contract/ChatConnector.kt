@@ -1,6 +1,8 @@
 package com.imi.dolphin.livechat.contract
 
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.FileValidationResult
+import com.imi.dolphin.livechat.model.GenerativeRatingType
 import com.imi.dolphin.livechat.model.QuickReply
 import java.io.File
 
@@ -12,6 +14,15 @@ interface ChatConnector {
 
     fun sendFile(file : File, type : Chat.Type)
 
+    /**
+     * Validasi file terhadap aturan upload di DolphinCore (karakter nama file, ekstensi
+     * yang diizinkan lewat `acceptFile`, dan batas ukuran `maxUploadFileMb`) TANPA
+     * mengirimnya. Berguna buat nampilin error tepat setelah user memilih file.
+     *
+     * sendFile() sudah memvalidasi ulang secara internal dan akan menolak file yang tidak
+     * lolos (lihat FileValidationEvent), jadi memanggil ini opsional.
+     */
+    fun validateFile(file : File) : FileValidationResult
     fun sendMessage(message : String);
 
     /**
@@ -45,4 +56,36 @@ interface ChatConnector {
      */
     fun isHandedOverToAgent() : Boolean
 
+    /**
+     * Ambil chatId generative untuk sebuah pesan AI yang statusnya GENERATED — dibutuhkan
+     * sebelum bisa memanggil sendGenerativeRating(). SDK memanggil ini otomatis saat state
+     * GENERATED tercapai kalau `enableGenerativeRating = true`; panggil manual hanya kalau
+     * perlu retry setelah GenerativeRatingEvent(FAILED). Hasilnya dikirim via GenerativeRatingEvent.
+     */
+    fun fetchGenerativeChatId(transactionId: String)
+
+    /**
+     * Kirim rating 👍/👎 (fitur baru, terpisah dari reaction bar {like-survey:} lama) untuk
+     * sebuah pesan AI generative. `generativeChatId` didapat dari GenerativeRatingEvent,
+     * BUKAN dari Chat.id. `feedback` opsional — isi kalau rating DOWN disertai komentar user.
+     * Hasilnya dikirim via RatingSubmittedEvent.
+     */
+    fun sendGenerativeRating(generativeChatId: String, rating: GenerativeRatingType, feedback: String? = null)
+
+    /**
+     * Ambil list chat yang di-favorite user. Hasilnya dikirim via FavoriteChatListEvent.
+     * Porting dari GET /apiv1/graph/generative/history?favorite=true di web.
+     *
+     * @param generativeConfigId ID konfigurasi generative (tanyakan ke tim backend).
+     * @param page halaman ke-n (0-based). Cek FavoriteChatListEvent.hasMore untuk load-more.
+     * @param search filter teks, null = tampilkan semua.
+     */
+    fun getFavoriteChats(generativeConfigId: String?, page: Int = 0, search: String? = null)
+
+    /**
+     * Toggle favorite sebuah chat generative (add atau remove).
+     * `generativeChatId` didapat dari GenerativeRatingEvent — bukan transactionId/Chat.id.
+     * Hasilnya dikirim via FavoriteToggleEvent.
+     */
+    fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean)
 }

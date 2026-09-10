@@ -76,6 +76,7 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
             text = displayText,
             type = Chat.Type.TEXT,
             feedbackFormUrl = extractFeedbackFormUrl(ticket.message),
+            sourceDocuments = parseSourceDocuments(ticket.sourceDocument),
         )
     }
 

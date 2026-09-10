@@ -6,6 +6,7 @@ import com.imi.dolphin.livechat.model.ButtonActionType
 import com.imi.dolphin.livechat.model.ButtonCarousel
 import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.ChatPayload
+import com.imi.dolphin.livechat.model.ChatSourceDocument
 import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.QuickReplyReactionType
@@ -144,6 +145,37 @@ internal open class BaseChatParser(
         return REGEX_URL_IN_TEXT.findAll(text)
             .map { it.value }
             .firstOrNull { it.contains(MARKER_WIDGET) }
+    }
+
+    /**
+     * Parse `sourceDocument` (JSON string array of {title, file_path, downloadable, id}) jadi
+     * List<ChatSourceDocument>, porting dari buildSourceDocumentHtml() di web.
+     *
+     * Null kalau: fitur dimatikan (enableShowDocumentSource = false), raw-nya kosong,
+     * gagal di-parse, atau hasilnya bukan array/array kosong — sama seperti web yang
+     * return string kosong ('') di semua kondisi itu (biar app cukup cek null utk skip render).
+     */
+    fun parseSourceDocuments(raw: String?): List<ChatSourceDocument>? {
+        if (!dolphinCore.enableShowDocumentSource) return null
+        if (raw.isNullOrEmpty()) return null
+
+        return try {
+            val jsonArray = JSONArray(raw)
+            if (jsonArray.length() == 0) return null
+
+            (0 until jsonArray.length()).mapNotNull { i ->
+                val obj = jsonArray.optJSONObject(i) ?: return@mapNotNull null
+                ChatSourceDocument(
+                    id = obj.optString(CONSTANT_ID).takeIf { it.isNotEmpty() },
+                    title = obj.optString(CONSTANT_TITLE).takeIf { it.isNotEmpty() } ?: "Document",
+                    filePath = obj.optString("file_path").takeIf { it.isNotEmpty() },
+                    downloadable = obj.optBoolean("downloadable", false),
+                )
+            }.takeIf { it.isNotEmpty() }
+        } catch (e: JSONException) {
+            Timber.tag("parseSourceDocuments").e(e)
+            null
+        }
     }
 
     fun setButtonProperties(`object`: String): JSONArray {

@@ -23,14 +23,24 @@ import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinAgent
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.model.GenerativeRatingType
 import com.imi.dolphin.livechat.model.QuickReply
+import com.imi.dolphin.livechat.model.event.ChatEvent
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
+import com.imi.dolphin.livechat.model.event.GenerativeRatingEvent
 import com.imi.dolphin.livechat.model.event.HandoverEvent
 import com.imi.dolphin.livechat.model.event.QueueEvent
+import com.imi.dolphin.livechat.model.event.RatingSubmittedEvent
 import com.imi.dolphin.livechat.model.event.Status
+import com.imi.dolphin.livechat.model.FavoriteChat
+import com.imi.dolphin.livechat.model.event.FavoriteChatListEvent
+import com.imi.dolphin.livechat.model.event.FavoriteToggleEvent
+import com.imi.dolphin.livechat.model.FileValidationResult
 import com.imi.dolphin.livechat.service.DolphinLiveChatApi
 import com.imi.dolphin.livechat.service.DolphinLiveChatApiImpl
+import com.imi.dolphin.livechat.helper.FileValidationHelper
+import com.imi.dolphin.livechat.model.event.FileValidationEvent
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
@@ -53,6 +63,7 @@ import java.time.LocalDateTime
 import java.util.Base64
 import java.util.Calendar
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 internal class StompConnector(
     private val dolphinCore: DolphinCore,
@@ -96,6 +107,12 @@ internal class StompConnector(
     // Dipakai buat detect TRANSISI (bot->agent / agent->bot) supaya HandoverEvent cuma
     // di-post sekali per transisi, bukan berulang di tiap pesan. Lihat checkAndEmitHandover().
     private var handedOverToAgent: Boolean = false
+
+    // Cegah fetch generative chatId dobel untuk transactionId yang sama (mis. GENERATED
+    // ke-trigger lagi karena replay/retry), dan cegah retry infinite kalau chatId hasil
+    // fetch ternyata masih "diklaim" transactionId lain (server belum commit record-nya).
+    private val generativeFetchPending = mutableSetOf<String>()
+    private val generativeChatIdByTransaction = mutableMapOf<String, String>()
 
     private fun disconnect() {
         compositeDisposable.dispose()
@@ -420,6 +437,17 @@ internal class StompConnector(
         Timber.i("Incoming chat : ${chat.toString()}. messageType=${chatPayload.messageType}, state=${chat?.state}")
 
         chat?.dolphinAgent?.let { agent -> checkAndEmitHandover(agent, chatPayload.transactionId) }
+
+        // Trigger fetch generative chatId begitu:
+// 1. State GENERATED (normal flow, server kirim chunk penutup), ATAU
+// 2. sourceDocuments sudah terisi meskipun state masih STREAMING
+//    (server ini tidak selalu kirim GENERATED sebagai penutup — sourceDocument
+//    yang terisi adalah penanda bahwa jawaban generative sudah selesai).
+        val isStreamDone = chat?.state == Chat.State.GENERATED ||
+                (chat?.sourceDocuments != null && chat.sourceDocuments!!.isNotEmpty())
+        if (isStreamDone) {
+            chatPayload.transactionId?.let { fetchGenerativeChatId(it) }
+        }
     }
 
     /**
@@ -510,10 +538,195 @@ internal class StompConnector(
      * (👍/👎), bukan payload mentahnya — mirip cara history merender reaction jadi emoji.
      */
     fun sendReaction(quickReply: QuickReply) {
-        val displayText = reactionEmoji(quickReply.reactionType) ?: quickReply.label
+        // FIX: reactionEmoji() adalah method instance BaseChatParser, StompConnector tidak
+        // extend class itu jadi tidak bisa dipanggil langsung - pakai instance chatHistoryParser
+        // yang sudah ada (juga extend BaseChatParser) buat akses fungsi sharednya.
+        val displayText = chatHistoryParser.reactionEmoji(quickReply.reactionType) ?: quickReply.label
         sendChat(buildChatPayload(quickReply.value, false, displayText))
     }
 
+    /**
+     * Ambil `chat_id` generative untuk sebuah transactionId, dibutuhkan sebagai `id` saat
+     * kirim rating lewat sendGenerativeRating(). Chain 2 API (socialId -> contactId -> chat_id),
+     * sama seperti alur di web bundle.
+     *
+     * Kalau chat_id yang didapat ternyata masih "diklaim" transactionId lain (server belum
+     * commit record stream ini), retry sampai 5x dengan delay 1.5 detik — sama seperti web.
+     *
+     * Hasilnya di-post lewat GenerativeRatingEvent. Di-panggil otomatis oleh SDK saat state
+     * GENERATED tercapai (kalau `enableGenerativeRating = true`), tapi app boleh panggil
+     * manual juga (mis. untuk retry setelah FAILED).
+     */
+    fun fetchGenerativeChatId(transactionId: String, retryCount: Int = 0) {
+        if (!dolphinCore.enableGenerativeRating) return
+        if (generativeChatIdByTransaction.containsKey(transactionId)) return
+        if (generativeFetchPending.contains(transactionId)) return
+
+        generativeFetchPending.add(transactionId)
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+
+        compositeDisposable.add(
+            dolphinLiveChatApi.getGenerativeChatId(
+                socialId = socialId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ chatId ->
+                    generativeFetchPending.remove(transactionId)
+
+                    if (chatId.isEmpty()) {
+                        EventBus.getDefault().post(
+                            GenerativeRatingEvent(Status.FAILED, transactionId, null, "chat_id kosong")
+                        )
+                        return@subscribe
+                    }
+
+                    val alreadyClaimedByAnother = generativeChatIdByTransaction.values.contains(chatId)
+                    if (alreadyClaimedByAnother && retryCount < 5) {
+                        Timber.d("Generative chat_id $chatId masih diklaim transactionId lain, retry #${retryCount + 1}")
+                        compositeDisposable.add(
+                            Single.timer(1500, TimeUnit.MILLISECONDS, Schedulers.io())
+                                .observeOn(AndroidSchedulers.mainThread())
+                                .subscribe { _ -> fetchGenerativeChatId(transactionId, retryCount + 1) }
+                        )
+                        return@subscribe
+                    }
+
+                    generativeChatIdByTransaction[transactionId] = chatId
+                    Timber.d("Generative chat_id didapat untuk transactionId=$transactionId -> $chatId")
+                    EventBus.getDefault().post(GenerativeRatingEvent(Status.SUCCESS, transactionId, chatId))
+                }, { error ->
+                    generativeFetchPending.remove(transactionId)
+                    Timber.e(error, "Failed to fetch generative chat id for transactionId: $transactionId")
+                    EventBus.getDefault().post(
+                        GenerativeRatingEvent(Status.FAILED, transactionId, null, error.message)
+                    )
+                })
+        )
+    }
+
+    /**
+     * Kirim rating 👍/👎 untuk sebuah pesan AI generative. `generativeChatId` didapat dari
+     * GenerativeRatingEvent (hasil fetchGenerativeChatId()), bukan dari Chat.id/transactionId.
+     *
+     * Thumbs up biasanya langsung dikirim tanpa feedback; thumbs down sebaiknya disertai
+     * feedback (app yang tampilkan form/modal-nya, SDK cuma expose fungsi kirim ini).
+     */
+    fun sendGenerativeRating(generativeChatId: String, rating: GenerativeRatingType, feedback: String? = null) {
+        if (!dolphinCore.enableGenerativeRating) return
+
+        val ratingValue = when (rating) {
+            GenerativeRatingType.UP -> "up"
+            GenerativeRatingType.DOWN -> "down"
+            GenerativeRatingType.NONE -> null
+        }
+
+        val disposable = executeWithValidToken { accessToken ->
+            dolphinLiveChatApi.sendGenerativeRating(
+                generativeChatId = generativeChatId,
+                rating = ratingValue,
+                ratingFeedback = feedback,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken ?: accessToken
+            ).observeOn(AndroidSchedulers.mainThread())
+        }
+
+        compositeDisposable.add(
+            disposable.subscribe(
+                {
+                    Timber.d("Generative rating terkirim: $generativeChatId -> $ratingValue")
+                    EventBus.getDefault().post(RatingSubmittedEvent(Status.SUCCESS, generativeChatId, rating))
+                },
+                { error ->
+                    Timber.e(error, "Failed to send generative rating for $generativeChatId")
+                    EventBus.getDefault().post(
+                        RatingSubmittedEvent(Status.FAILED, generativeChatId, rating, error.message)
+                    )
+                }
+            )
+        )
+    }
+
+    /**
+     * Ambil list chat yang di-favorite user. Hasilnya di-post lewat FavoriteChatListEvent.
+     * Porting dari GET /apiv1/graph/generative/history?favorite=true di web.
+     */
+    fun getFavoriteChats(
+        generativeConfigId: String?,
+        page: Int = 0,
+        search: String? = null,
+    ) {
+        if (generativeConfigId.isNullOrEmpty()) {
+            Timber.w("getFavoriteChats: generativeConfigId kosong, skip fetch")
+            EventBus.getDefault().post(
+                FavoriteChatListEvent(Status.FAILED, message = "generativeConfigId tidak tersedia")
+            )
+            return
+        }
+
+        compositeDisposable.add(
+            dolphinLiveChatApi.getFavoriteChats(
+                sessionId = sessionId,
+                generativeConfigId = generativeConfigId,
+                page = page,
+                search = search,
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ responseBody ->
+                    try {
+                        val json = JSONObject(responseBody.string())
+                        val dataArray = json.optJSONArray("data")
+                        val hasMore = json.optBoolean("hasMore", false)
+                        val items = mutableListOf<FavoriteChat>()
+                        if (dataArray != null) {
+                            for (i in 0 until dataArray.length()) {
+                                val obj = dataArray.getJSONObject(i)
+                                items.add(
+                                    FavoriteChat(
+                                        id = obj.optString("id"),
+                                        topic = obj.optString("topic").takeIf { it.isNotEmpty() },
+                                        question = obj.optString("question").takeIf { it.isNotEmpty() },
+                                        answer = obj.optString("answer").takeIf { it.isNotEmpty() },
+                                        conversationId = obj.optString("conversationId").takeIf { it.isNotEmpty() },
+                                        favorite = obj.optBoolean("favorite", true),
+                                        createdDate = if (obj.has("createdDate")) obj.getLong("createdDate") else null,
+                                    )
+                                )
+                            }
+                        }
+                        EventBus.getDefault().post(FavoriteChatListEvent(Status.SUCCESS, items, hasMore, page))
+                    } catch (e: Exception) {
+                        Timber.e(e, "getFavoriteChats: gagal parse response")
+                        EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, message = e.message))
+                    }
+                }, { error ->
+                    Timber.e(error, "getFavoriteChats: request gagal")
+                    EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, message = error.message))
+                })
+        )
+    }
+
+    /**
+     * Toggle favorite sebuah chat generative — add (true) atau remove (false).
+     * Porting dari PATCH /apiv1/graph/generative/chat di web.
+     * Hasilnya di-post lewat FavoriteToggleEvent.
+     */
+    fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean) {
+        compositeDisposable.add(
+            executeWithValidToken { accessToken ->
+                dolphinLiveChatApi.toggleFavoriteChat(
+                    generativeChatId = generativeChatId,
+                    isFavorite = isFavorite,
+                    accessToken = dolphinAccessToken.accessToken ?: accessToken,
+                ).observeOn(AndroidSchedulers.mainThread())
+            }.subscribe({
+                Timber.d("toggleFavoriteChat: $generativeChatId -> isFavorite=$isFavorite")
+                EventBus.getDefault().post(FavoriteToggleEvent(Status.SUCCESS, generativeChatId, isFavorite))
+            }, { error ->
+                Timber.e(error, "toggleFavoriteChat gagal untuk $generativeChatId")
+                EventBus.getDefault().post(FavoriteToggleEvent(Status.FAILED, generativeChatId, isFavorite, error.message))
+            })
+        )
+    }
     private fun buildChatPayload(message: String, triggerMenu: Boolean = false, displayText: String? = null): ChatPayload {
         val result = ChatPayload(
             message = message,
@@ -582,7 +795,27 @@ internal class StompConnector(
         )
     }
 
+    /**
+     * Validasi file terhadap aturan di DolphinCore (karakter nama, ekstensi, ukuran) TANPA
+     * mengirimnya. App bisa panggil ini tepat setelah user memilih file, biar error muncul
+     * sebelum tombol kirim ditekan. sendFile() juga memvalidasi ulang secara internal,
+     * jadi memanggil ini tidak wajib.
+     */
+    fun validateFile(file: File): FileValidationResult =
+        FileValidationHelper.validate(file, dolphinCore)
     fun sendFile(file: File, type: Chat.Type) {
+        // Validasi dulu sebelum upload — kalau gagal, jangan hit endpoint sama sekali dan
+        // kabari app lewat ChatEvent(MESSAGE_SEND_FAILED) + FileValidationEvent supaya app
+        // bisa nampilin alasannya persis (bukan cuma "gagal kirim" tanpa penjelasan).
+        val validation = FileValidationHelper.validate(file, dolphinCore)
+        if (validation is FileValidationResult.Invalid) {
+            Timber.w("File ditolak validasi: ${validation.reason} - ${validation.message}")
+            EventBus.getDefault().post(FileValidationEvent(validation.reason, validation.message, file.name))
+            EventBus.getDefault().post(
+                ChatEvent(null, null, ChatEvent.Status.MESSAGE_SEND_FAILED, ChatEvent.Type.OUTGOING, validation.message)
+            )
+            return
+        }
         val chatPayload: ChatPayload = buildMediaChatPayload(file, type)
         val disposable = executeWithValidToken { accessToken ->
             dolphinLiveChatApi.sendFile(
@@ -630,6 +863,7 @@ internal class StompConnector(
                             type = ChatEvent.Type.INCOMING
                         )
                     )
+                    fetchGenerativeChatId(transactionId)
                 },
                 { error -> Timber.e(error, "Failed to cancel streaming for transactionId: $transactionId") },
             )

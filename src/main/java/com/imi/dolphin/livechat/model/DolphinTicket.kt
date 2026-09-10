@@ -39,5 +39,6 @@ internal data class DolphinTicket(
     @SerializedName("documentUrl") val documentUrl: String?,
     @SerializedName("unreadMessages") val unreadMessages: Int,
     @SerializedName("lastMessage") val lastMessage: String?,
-    @SerializedName("lastAnswer") val lastAnswer: Boolean
+    @SerializedName("lastAnswer") val lastAnswer: Boolean,
+    @SerializedName("sourceDocument") val sourceDocument: String? = null,
 )

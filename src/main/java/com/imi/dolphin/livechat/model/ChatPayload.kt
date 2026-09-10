@@ -28,6 +28,11 @@ internal data class ChatPayload(
     var language: String? = null,
     var customVariables: String? = null,
     var messageType: String? = null,
+    // JSON string array of { title, file_path, downloadable, id } — dokumen rujukan jawaban
+    // AI generative. Di-treat sebagai field ter-enkripsi (sama seperti `message`) karena satu
+    // grup konten dengan pesan; TAPI ini asumsi belum diverifikasi ke payload asli backend —
+    // kalau parsing gagal terus di app, ini kandidat pertama yang perlu dicek ulang.
+    var sourceDocument: String? = null,
 ) {
     companion object {
         const val DISCONNECT = "disconnect"

@@ -5,7 +5,9 @@ import com.imi.dolphin.livechat.contract.ChatConnector
 import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.model.GenerativeRatingType
 import com.imi.dolphin.livechat.model.QuickReply
+import com.imi.dolphin.livechat.model.FileValidationResult
 import java.io.File
 
 class ChatConnectorImpl(
@@ -27,6 +29,10 @@ class ChatConnectorImpl(
         stompConnector.sendFile(file, type)
     }
 
+    override fun validateFile(file: File): FileValidationResult {
+        return stompConnector.validateFile(file)
+    }
+
     override fun sendMessage(message: String) {
         stompConnector.sendMessage(message)
     }
@@ -45,5 +51,21 @@ class ChatConnectorImpl(
 
     override fun isHandedOverToAgent(): Boolean {
         return stompConnector.isHandedOverToAgent()
+    }
+
+    override fun fetchGenerativeChatId(transactionId: String) {
+        stompConnector.fetchGenerativeChatId(transactionId)
+    }
+
+    override fun sendGenerativeRating(generativeChatId: String, rating: GenerativeRatingType, feedback: String?) {
+        stompConnector.sendGenerativeRating(generativeChatId, rating, feedback)
+    }
+
+    override fun getFavoriteChats(generativeConfigId: String?, page: Int, search: String?) {
+        stompConnector.getFavoriteChats(generativeConfigId, page, search)
+    }
+
+    override fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean) {
+        stompConnector.toggleFavoriteChat(generativeChatId, isFavorite)
     }
 }

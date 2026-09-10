@@ -22,6 +22,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
             type = Chat.Type.TEXT,
             createdAt = Date(),
             feedbackFormUrl = extractFeedbackFormUrl(message.message),
+            sourceDocuments = parseSourceDocuments(message.sourceDocument),
         )
         chat.dolphinAgent = convertMessageToAgent(message)
 

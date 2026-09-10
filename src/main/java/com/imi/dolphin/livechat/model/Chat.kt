@@ -16,6 +16,10 @@ data class Chat(
     // Terisi kalau `text` mengandung URL survey/feedback (pattern "view=widget", sama seperti
     // di web). App bisa pakai ini buat nampilin tombol "Rate My Service" di bawah bubble ini.
     var feedbackFormUrl: String? = null,
+    // Daftar dokumen rujukan ("Sources") untuk jawaban AI generative ini. Null/kosong kalau
+    // tidak ada, atau kalau `DolphinCore.enableShowDocumentSource = false`. App yang render
+    // toggle show/hide-nya sendiri, mirip link "source"/"hide source" di web.
+    var sourceDocuments: List<ChatSourceDocument>? = null,
 ) : Comparable<Chat> {
 
     enum class State {

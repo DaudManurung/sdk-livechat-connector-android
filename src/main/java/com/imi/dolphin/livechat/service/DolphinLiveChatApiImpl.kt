@@ -11,6 +11,8 @@ import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinTicket
+import com.imi.dolphin.livechat.model.GenerativeChatPatchRequest
+import com.imi.dolphin.livechat.model.GenerativeRatingRequest
 import io.reactivex.rxjava3.core.Single
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -39,62 +41,35 @@ internal class DolphinLiveChatApiImpl(
     private val apiService: DolphinApiService =
         RetrofitClient(dolphinCore.channelUrl).instance.create(DolphinApiService::class.java)
 
-
     override fun getAccessToken(refreshToken: String?): Single<DolphinAccessToken> {
-
         val data = if (refreshToken != null) {
-            mapOf(
-                GRANT_TYPE to REFRESH_TOKEN, REFRESH_TOKEN to refreshToken
-            )
+            mapOf(GRANT_TYPE to REFRESH_TOKEN, REFRESH_TOKEN to refreshToken)
         } else {
-            mapOf(
-                USERNAME to dolphinCore.clientId,
-                GRANT_TYPE to PASSWORD,
-                PASSWORD to dolphinCore.clientSecret
-            )
+            mapOf(USERNAME to dolphinCore.clientId, GRANT_TYPE to PASSWORD, PASSWORD to dolphinCore.clientSecret)
         }
-
         val auth = BASIC + AuthHelper.generateBasicToken(dolphinCore)
-
-        return apiService.getToken(
-            data = data,
-            auth = auth,
-        )
+        return apiService.getToken(data = data, auth = auth)
     }
-
 
     override fun getConversation(
-        token: String,
-        accountId: String,
-        accessToken: String,
-        loadMoreHistory: Boolean,
-        count: Int,
-        chatHistoryParser: ChatHistoryParser
+        token: String, accountId: String, accessToken: String,
+        loadMoreHistory: Boolean, count: Int, chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
-        val sTicketList =
-            apiService.getConversation(token, accessToken, accountId, loadMoreHistory, count);
-
+        val sTicketList = apiService.getConversation(token, accessToken, accountId, loadMoreHistory, count)
         return convertSingleTicketListToSingleChatList(sTicketList, chatHistoryParser)
     }
-
 
     private fun convertSingleTicketListToSingleChatList(
         ticketList: Single<List<DolphinTicket?>>, chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
         return ticketList.map { tickets ->
-            tickets.filterNotNull() // Remove null tickets
-                .let { chatHistoryParser.convertTicketListToChatList(it) }
+            tickets.filterNotNull().let { chatHistoryParser.convertTicketListToChatList(it) }
         }
     }
 
-
     override fun getQueue(token: String, accessToken: String, accountId: String): Single<Int> {
-        val data = mapOf(
-            TOKEN to token, ACCESS_TOKEN to accessToken, ACCOUNT_ID to accountId
-        )
-
-        return apiService.getQueue(data).map { convertQueueJsonToQueue(it) }
-            .onErrorReturn { 0 } // Default to 0 in case of an error
+        val data = mapOf(TOKEN to token, ACCESS_TOKEN to accessToken, ACCOUNT_ID to accountId)
+        return apiService.getQueue(data).map { convertQueueJsonToQueue(it) }.onErrorReturn { 0 }
     }
 
     private fun convertQueueJsonToQueue(jsonElement: JsonElement): Int {
@@ -104,38 +79,31 @@ internal class DolphinLiveChatApiImpl(
             response.optInt("data", 0)
         } catch (e: Exception) {
             logThis().e(e)
-            0 // Return 0 in case of an error
+            0
         }
     }
 
     override fun getUid(
         name: String, phoneNumber: String, email: String, customerId: String, generatedUid: String
     ): Single<String> {
-        return apiService.getUid(
-            name, phoneNumber, email, customerId, generatedUid
-        ).map { responseBody -> responseBody.string() }
+        return apiService.getUid(name, phoneNumber, email, customerId, generatedUid)
+            .map { responseBody -> responseBody.string() }
     }
 
     override fun sendFile(
         file: File, type: Chat.Type, sessionId: String, sessionToken: String, accessToken: String
     ): Single<ResponseBody> {
         val contentType = file.getMimeType()
-
         if (contentType.isNullOrEmpty()) throw Exception("content type can't be defined")
-
         val mediaType = contentType.toMediaType()
         val requestBody = file.asRequestBody(mediaType)
         val fileToUpload = MultipartBody.Part.createFormData("attachment", file.name, requestBody)
-        val sessionBody = sessionId.toRequestBody()
-        val tokenBody = sessionToken.toRequestBody()
-        val accessTokenBody = accessToken.toRequestBody()
-
         return apiService.sendFile(
             auth = "$BEARER$accessToken",
             file = fileToUpload,
-            sessionId = sessionBody,
-            token = tokenBody,
-            accessToken = accessTokenBody
+            sessionId = sessionId.toRequestBody(),
+            token = sessionToken.toRequestBody(),
+            accessToken = accessToken.toRequestBody()
         )
     }
 
@@ -148,9 +116,57 @@ internal class DolphinLiveChatApiImpl(
             TOKEN to sessionToken,
             ACCESS_TOKEN to accessToken,
         )
+        return apiService.cancelGenerating(data = data, auth = "$BEARER$accessToken")
+    }
 
-        return apiService.cancelGenerating(
-            data = data,
+    override fun getGenerativeChatId(
+        socialId: String, sessionToken: String, accessToken: String
+    ): Single<String> {
+        return apiService.getContactIdBySocialId(
+            token = sessionToken,
+            accessToken = accessToken,
+            socialId = socialId,
+        ).map { responseBody ->
+            responseBody.string().trim().removeSurrounding("\"")
+        }.flatMap { contactId ->
+            if (contactId.isEmpty()) {
+                Single.error(Exception("contactId kosong untuk socialId: $socialId"))
+            } else {
+                apiService.getGenerativeId(contactId)
+            }
+        }.map { responseBody ->
+            val json = JSONObject(responseBody.string())
+            json.getString("chat_id")
+        }
+    }
+
+    override fun sendGenerativeRating(
+        generativeChatId: String, rating: String?, ratingFeedback: String?,
+        sessionToken: String, accessToken: String
+    ): Single<ResponseBody> {
+        return apiService.sendGenerativeRating(
+            token = sessionToken,
+            accessToken = accessToken,
+            body = GenerativeRatingRequest(id = generativeChatId, rating = rating, ratingFeedback = ratingFeedback),
+        )
+    }
+
+    override fun getFavoriteChats(
+        sessionId: String, generativeConfigId: String, page: Int, search: String?,
+    ): Single<ResponseBody> {
+        return apiService.getFavoriteChats(
+            sessionId = sessionId,
+            generativeConfigId = generativeConfigId,
+            page = page,
+            search = search,
+        )
+    }
+
+    override fun toggleFavoriteChat(
+        generativeChatId: String, isFavorite: Boolean, accessToken: String,
+    ): Single<ResponseBody> {
+        return apiService.patchGenerativeChat(
+            body = GenerativeChatPatchRequest(id = generativeChatId, favorite = isFavorite),
             auth = "$BEARER$accessToken",
         )
     }
