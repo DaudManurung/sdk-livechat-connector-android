@@ -30,9 +30,12 @@ internal data class ChatPayload(
     var messageType: String? = null,
     // JSON string array of { title, file_path, downloadable, id } — dokumen rujukan jawaban
     // AI generative. Di-treat sebagai field ter-enkripsi (sama seperti `message`) karena satu
-    // grup konten dengan pesan; TAPI ini asumsi belum diverifikasi ke payload asli backend —
-    // kalau parsing gagal terus di app, ini kandidat pertama yang perlu dicek ulang.
-    var sourceDocument: String? = null,
+    // grup konten dengan pesan. Sebelumnya field ini gak dikasih @Encrypt padahal komentar di
+    // atas eksplisit bilang harusnya di-enkripsi — kalau backend pernah ngirim ini terenkripsi,
+    // parseSourceDocuments() bakal gagal JSON-parse ciphertext mentah & diem2 return null tanpa
+    // error yang jelas ke app (cuma Timber.e). @Encrypt di sini nggak ngaruh kalau raw-nya
+    // emang kosong/null dari server (processMessageProperties skip value kosong).
+    @Encrypt var sourceDocument: String? = null,
 ) {
     companion object {
         const val DISCONNECT = "disconnect"

@@ -61,8 +61,8 @@ class ChatConnectorImpl(
         stompConnector.sendGenerativeRating(generativeChatId, rating, feedback)
     }
 
-    override fun getFavoriteChats(generativeConfigId: String?, page: Int, search: String?) {
-        stompConnector.getFavoriteChats(generativeConfigId, page, search)
+    override fun getFavoriteChats(page: Int, search: String?, favorite: Boolean) {
+        stompConnector.getFavoriteChats(page = page, search = search, favorite = favorite)
     }
 
     override fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean) {

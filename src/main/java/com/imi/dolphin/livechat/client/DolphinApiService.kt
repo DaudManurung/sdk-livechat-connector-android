@@ -4,12 +4,14 @@ import com.google.gson.JsonElement
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinTicket
 import com.imi.dolphin.livechat.model.GenerativeChatPatchRequest
-import com.imi.dolphin.livechat.model.GenerativeRatingRequest
+import com.imi.dolphin.livechat.model.GraphAuthRequest
+import com.imi.dolphin.livechat.model.GraphAuthResponse
 import io.reactivex.rxjava3.core.Single
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.Field
 import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
@@ -25,13 +27,14 @@ internal interface DolphinApiService {
         const val HEADER_ACCEPT_APPLICATION_JSON = "application/json"
     }
 
-    @GET("/webchat/conversation")
+    @POST("/webchat/conversation")
+    @FormUrlEncoded
     fun getConversation(
-        @Query("token") token: String,
-        @Query("access_token") accessToken: String,
-        @Query("contactid") socialId: String,
-        @Query("load_more_history") loadMoreHistory : Boolean,
-        @Query("count") count : Int,
+        @Field("token") token: String,
+        @Field("access_token") accessToken: String,
+        @Field("contactid") socialId: String,
+        @Field("load_more_history") loadMoreHistory : Boolean,
+        @Field("count") count : Int,
     ): Single<List<DolphinTicket?>>
 
     @POST("/webchat/queue")
@@ -91,36 +94,46 @@ internal interface DolphinApiService {
         @Query("contactId") contactId: String,
     ): Single<ResponseBody>
 
-    @POST("/webchat/generative/rating")
-    fun sendGenerativeRating(
-        @Query("token") token: String,
-        @Query("access_token") accessToken: String,
-        @Body body: GenerativeRatingRequest,
-    ): Single<ResponseBody>
-
     // === Favorite Chat ===
 
     /**
-     * GET /apiv1/graph/generative/history dengan param favorite=true.
-     * Sama persis dengan endpoint history biasa, cuma tambah filter favorite.
+     * POST /dolphin/apiv1/graph/auth — login khusus buat dapetin JWT yang dipakai
+     * endpoint-endpoint di bawah /dolphin/apiv1/graph (favorite chat). Beda dari /oauth/token
+     * biasa (yang ngasih UUID access_token buat endpoint-endpoint /webchat) — endpoint ini
+     * nolak UUID token ("Invalid JWT format"), jadi wajib pakai token dari sini.
+     *
+     * TEST ONLY: request ini butuh username/password akun asli, bukan client credential.
+     * Lihat komentar di DolphinLiveChatApiImpl soal kredensial hardcoded sementara.
      */
-    @GET("/apiv1/graph/generative/history")
+    @POST("/dolphin/apiv1/graph/auth")
+    fun getGraphAuthToken(@Body body: GraphAuthRequest): Single<GraphAuthResponse>
+
+    /**
+     * GET /dolphin/apiv1/graph/generative/history — endpoint history generative umum,
+     * `favorite` cuma filter (true = favorit doang, false = semua riwayat).
+     * Prefix "/dolphin" & shape param dikonfirmasi dari curl widget web asli (dev-asfin):
+     * cukup `sessionId` (session STOMP yang sudah ada begitu connect) — TIDAK butuh
+     * generativeConfigId seperti asumsi awal SDK ini (parameter itu gak pernah dikirim
+     * widget web sama sekali).
+     */
+    @GET("/dolphin/apiv1/graph/generative/history")
     fun getFavoriteChats(
         @Query("sessionId") sessionId: String,
-        @Query("generativeConfigId") generativeConfigId: String,
         @Query("page") page: Int,
-        @Query("size") size: Int = 5,
+        @Query("size") size: Int = 10,
         @Query("favorite") favorite: Boolean = true,
         @Query("search") search: String? = null,
-        @Query("chatHistoryLimit") chatHistoryLimit: Int = 50,
-        @Query("isSingleChat") isSingleChat: Boolean = true,
+        @Query("chatHistoryLimit") chatHistoryLimit: Int = 25,
+        @Query("isSingleChat") isSingleChat: Boolean = false,
+        @Header("Authorization") auth: String,
     ): Single<ResponseBody>
 
     /**
-     * PATCH /apiv1/graph/generative/chat — satu endpoint yang dipakai untuk
+     * PATCH /dolphin/apiv1/graph/generative/chat — satu endpoint yang dipakai untuk
      * BOTH toggle favorite DAN rating thumbs. Field null di body = tidak di-update.
+     * Prefix "/dolphin" dikonfirmasi dari curl widget web asli (env dev-asfin).
      */
-    @PATCH("/apiv1/graph/generative/chat")
+    @PATCH("/dolphin/apiv1/graph/generative/chat")
     fun patchGenerativeChat(
         @Body body: GenerativeChatPatchRequest,
         @Header("Authorization") auth: String,

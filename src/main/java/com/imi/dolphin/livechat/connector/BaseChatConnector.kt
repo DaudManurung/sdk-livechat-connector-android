@@ -26,6 +26,7 @@ open class BaseChatConnector {
         const val CONSTANT_TOKEN = "token"
         const val CONSTANT_ACCESS_TOKEN = "accessToken"
         const val CONSTANT_TRANSACTION = "transaction"
+        const val CONSTANT_STREAMING_TYPE = "streamingType"
 
         const val CONSTANT_TYPE_IMAGE = "image"
         const val CONSTANT_TYPE_DOCUMENT = "document"

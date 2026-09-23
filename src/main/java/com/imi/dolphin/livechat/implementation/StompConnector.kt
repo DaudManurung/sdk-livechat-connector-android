@@ -114,6 +114,10 @@ internal class StompConnector(
     private val generativeFetchPending = mutableSetOf<String>()
     private val generativeChatIdByTransaction = mutableMapOf<String, String>()
 
+    // Timer debounce per transactionId buat fallback penyelesaian stream generative
+    // (lihat DolphinCore.generativeStreamIdleTimeoutMs & scheduleGenerativeStreamIdleFallback).
+    private val generativeStreamIdleDisposableByTransaction = mutableMapOf<String, Disposable>()
+
     private fun disconnect() {
         compositeDisposable.dispose()
         stompClient.takeIf { it.isConnected }?.run {
@@ -201,7 +205,7 @@ internal class StompConnector(
     }
 
     private fun buildStompHeader(): MutableList<StompHeader> {
-        return mutableListOf(
+        val headers = mutableListOf(
             StompHeader(CONSTANT_UID, sessionUid),
             StompHeader(CONSTANT_CUSTOMER_ID, dolphinProfile.customerId.orEmpty()),
             StompHeader(CONSTANT_NAME, dolphinProfile.username),
@@ -211,6 +215,8 @@ internal class StompConnector(
             StompHeader(CONSTANT_TOKEN, sessionToken),
             StompHeader("multiSession", (dolphinCore.multiSession == true).toString())
         )
+        dolphinCore.streamingType?.let { headers.add(StompHeader(CONSTANT_STREAMING_TYPE, it)) }
+        return headers
     }
 
     private fun getAccessToken() {
@@ -445,9 +451,46 @@ internal class StompConnector(
 //    yang terisi adalah penanda bahwa jawaban generative sudah selesai).
         val isStreamDone = chat?.state == Chat.State.GENERATED ||
                 (chat?.sourceDocuments != null && chat.sourceDocuments!!.isNotEmpty())
+        val transactionId = chatPayload.transactionId
         if (isStreamDone) {
-            chatPayload.transactionId?.let { fetchGenerativeChatId(it) }
+            transactionId?.let {
+                generativeStreamIdleDisposableByTransaction.remove(it)?.dispose()
+                fetchGenerativeChatId(it)
+            }
+        } else if (
+            dolphinCore.enableGenerativeRating &&
+            transactionId != null &&
+            (chat?.state == Chat.State.STREAMING_FIRST || chat?.state == Chat.State.STREAMING)
+        ) {
+            scheduleGenerativeStreamIdleFallback(transactionId)
         }
+    }
+
+    /**
+     * Fallback buat backend yang gak pernah nutup stream generative pakai state GENERATED
+     * atau ngisi sourceDocuments (lihat komentar isStreamDone di atas) — tanpa ini, tombol
+     * rating/favorite di app bisa stuck disabled selamanya walau jawabannya udah selesai.
+     *
+     * Di-debounce per transactionId: tiap chunk STREAMING/STREAMING_FIRST baru masuk, timer
+     * sebelumnya dibatalkan & dijadwalkan ulang. Kalau timernya sempat menyala (artinya gak
+     * ada chunk baru lagi dalam DolphinCore.generativeStreamIdleTimeoutMs), anggap stream
+     * itu selesai dan tetap panggil fetchGenerativeChatId() seperti alur normal.
+     */
+    private fun scheduleGenerativeStreamIdleFallback(transactionId: String) {
+        generativeStreamIdleDisposableByTransaction.remove(transactionId)?.dispose()
+        val disposable = Single.timer(dolphinCore.generativeStreamIdleTimeoutMs, TimeUnit.MILLISECONDS, Schedulers.io())
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe {
+                generativeStreamIdleDisposableByTransaction.remove(transactionId)
+                Timber.d(
+                    "Stream generative transactionId=$transactionId dianggap selesai " +
+                            "(idle ${dolphinCore.generativeStreamIdleTimeoutMs}ms tanpa chunk baru), " +
+                            "fetch generativeChatId sebagai fallback."
+                )
+                fetchGenerativeChatId(transactionId)
+            }
+        generativeStreamIdleDisposableByTransaction[transactionId] = disposable
+        compositeDisposable.add(disposable)
     }
 
     /**
@@ -648,18 +691,22 @@ internal class StompConnector(
     }
 
     /**
-     * Ambil list chat yang di-favorite user. Hasilnya di-post lewat FavoriteChatListEvent.
-     * Porting dari GET /apiv1/graph/generative/history?favorite=true di web.
+     * Ambil list chat generative user — favorite (favorite=true) atau semua riwayat
+     * (favorite=false). Hasilnya di-post lewat FavoriteChatListEvent.
+     * Porting dari GET /dolphin/apiv1/graph/generative/history di web — dikonfirmasi dari
+     * curl widget web asli endpoint ini cuma butuh `sessionId` (session STOMP yang sudah
+     * ada begitu connect), BUKAN generativeConfigId seperti asumsi awal SDK ini.
      */
     fun getFavoriteChats(
-        generativeConfigId: String?,
         page: Int = 0,
         search: String? = null,
+        favorite: Boolean = true,
+        isSingleChat: Boolean = false,
     ) {
-        if (generativeConfigId.isNullOrEmpty()) {
-            Timber.w("getFavoriteChats: generativeConfigId kosong, skip fetch")
+        if (sessionId.isEmpty()) {
+            Timber.w("getFavoriteChats: sessionId kosong, belum connect? skip fetch")
             EventBus.getDefault().post(
-                FavoriteChatListEvent(Status.FAILED, message = "generativeConfigId tidak tersedia")
+                FavoriteChatListEvent(Status.FAILED, message = "sessionId tidak tersedia, belum connect")
             )
             return
         }
@@ -667,9 +714,10 @@ internal class StompConnector(
         compositeDisposable.add(
             dolphinLiveChatApi.getFavoriteChats(
                 sessionId = sessionId,
-                generativeConfigId = generativeConfigId,
                 page = page,
                 search = search,
+                favorite = favorite,
+                isSingleChat = isSingleChat,
             ).observeOn(AndroidSchedulers.mainThread())
                 .subscribe({ responseBody ->
                     try {
@@ -693,14 +741,14 @@ internal class StompConnector(
                                 )
                             }
                         }
-                        EventBus.getDefault().post(FavoriteChatListEvent(Status.SUCCESS, items, hasMore, page))
+                        EventBus.getDefault().post(FavoriteChatListEvent(Status.SUCCESS, items, hasMore, page, favorite))
                     } catch (e: Exception) {
                         Timber.e(e, "getFavoriteChats: gagal parse response")
-                        EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, message = e.message))
+                        EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, favorite = favorite, message = e.message))
                     }
                 }, { error ->
                     Timber.e(error, "getFavoriteChats: request gagal")
-                    EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, message = error.message))
+                    EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, favorite = favorite, message = error.message))
                 })
         )
     }

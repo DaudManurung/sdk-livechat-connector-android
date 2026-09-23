@@ -73,14 +73,17 @@ interface ChatConnector {
     fun sendGenerativeRating(generativeChatId: String, rating: GenerativeRatingType, feedback: String? = null)
 
     /**
-     * Ambil list chat yang di-favorite user. Hasilnya dikirim via FavoriteChatListEvent.
-     * Porting dari GET /apiv1/graph/generative/history?favorite=true di web.
+     * Ambil list chat generative — favorite (favorite=true, default) atau semua riwayat
+     * (favorite=false). Hasilnya dikirim via FavoriteChatListEvent (field `favorite`
+     * di event itu echo dari parameter ini, buat rute response ke UI yang bener).
+     * Porting dari GET /dolphin/apiv1/graph/generative/history di web — cukup pakai
+     * sessionId (otomatis, sudah dipegang SDK begitu connect), TIDAK butuh config id apa pun.
      *
-     * @param generativeConfigId ID konfigurasi generative (tanyakan ke tim backend).
      * @param page halaman ke-n (0-based). Cek FavoriteChatListEvent.hasMore untuk load-more.
      * @param search filter teks, null = tampilkan semua.
+     * @param favorite true = list favorit, false = semua riwayat chat generative.
      */
-    fun getFavoriteChats(generativeConfigId: String?, page: Int = 0, search: String? = null)
+    fun getFavoriteChats(page: Int = 0, search: String? = null, favorite: Boolean = true)
 
     /**
      * Toggle favorite sebuah chat generative (add atau remove).

@@ -65,14 +65,15 @@ internal interface DolphinLiveChatApi {
     ): Single<ResponseBody>
 
     /**
-     * Ambil list chat yang di-favorite user. Hasilnya berupa page (0-based).
-     * Porting dari endpoint GET /apiv1/graph/generative/history?favorite=true di web.
+     * Ambil list chat generative (favorite atau semua riwayat). Hasilnya berupa page (0-based).
+     * Porting dari endpoint GET /dolphin/apiv1/graph/generative/history di web.
      */
     fun getFavoriteChats(
         sessionId: String,
-        generativeConfigId: String,
         page: Int = 0,
         search: String? = null,
+        favorite: Boolean = true,
+        isSingleChat: Boolean = false,
     ): Single<ResponseBody>
 
     /**
