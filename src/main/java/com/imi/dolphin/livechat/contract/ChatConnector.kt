@@ -73,22 +73,38 @@ interface ChatConnector {
     fun sendGenerativeRating(generativeChatId: String, rating: GenerativeRatingType, feedback: String? = null)
 
     /**
-     * Ambil list chat generative — favorite (favorite=true, default) atau semua riwayat
-     * (favorite=false). Hasilnya dikirim via FavoriteChatListEvent (field `favorite`
-     * di event itu echo dari parameter ini, buat rute response ke UI yang bener).
-     * Porting dari GET /dolphin/apiv1/graph/generative/history di web — cukup pakai
-     * sessionId (otomatis, sudah dipegang SDK begitu connect), TIDAK butuh config id apa pun.
-     *
-     * @param page halaman ke-n (0-based). Cek FavoriteChatListEvent.hasMore untuk load-more.
-     * @param search filter teks, null = tampilkan semua.
-     * @param favorite true = list favorit, false = semua riwayat chat generative.
-     */
-    fun getFavoriteChats(page: Int = 0, search: String? = null, favorite: Boolean = true)
-
-    /**
      * Toggle favorite sebuah chat generative (add atau remove).
      * `generativeChatId` didapat dari GenerativeRatingEvent — bukan transactionId/Chat.id.
      * Hasilnya dikirim via FavoriteToggleEvent.
      */
     fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean)
+
+    /**
+     * Ambil daftar riwayat ticket/sesi (drawer "Riwayat"). Hasilnya dikirim via HistoryListEvent.
+     * Endpoint-nya gak punya param page — buat "load more", panggil ulang dengan `count` yang
+     * lebih besar dari sebelumnya (cek HistoryListEvent.hasMore dulu).
+     *
+     * @param count jumlah item yang diambil (default 5, sesuai desain drawer).
+     */
+    fun getHistoryList(count: Int = 5)
+
+    /**
+     * Ambil pesan-pesan dalam satu ticket riwayat (buka item drawer "Riwayat" yang di-tap).
+     * `ticketNumber` didapat dari HistoryListEvent. Hasilnya dikirim via ChatHistoryEvent
+     * (event yang sama dipakai untuk riwayat percakapan aktif).
+     */
+    fun getTicketHistory(ticketNumber: String)
+
+    /**
+     * Hapus satu entri ticket dari panel history (tombol tong sampah di drawer "Riwayat").
+     * Hasilnya dikirim via HistoryDeleteEvent.
+     */
+    fun deleteHistoryItem(ticketNumber: String)
+
+    /**
+     * Mulai chat baru (tombol "+"). WAJIB dipanggil sebelum app clear tampilan chat lokal —
+     * ini reset kontak & tutup ticket lama di server, biar pesan berikutnya gak nyambung ke
+     * ticket sebelumnya. Hasilnya dikirim via NewChatEvent.
+     */
+    fun startNewChat()
 }

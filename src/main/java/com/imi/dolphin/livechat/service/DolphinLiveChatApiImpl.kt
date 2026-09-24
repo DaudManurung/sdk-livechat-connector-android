@@ -11,11 +11,10 @@ import com.imi.dolphin.livechat.model.Chat
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinTicket
+import com.imi.dolphin.livechat.model.GeneratingStatusResponse
 import com.imi.dolphin.livechat.model.GenerativeChatPatchRequest
-import com.imi.dolphin.livechat.model.GraphAuthRequest
+import com.imi.dolphin.livechat.model.PanelHistoryResponse
 import io.reactivex.rxjava3.core.Single
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import retrofit2.adapter.rxjava3.HttpException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -38,47 +37,10 @@ internal class DolphinLiveChatApiImpl(
         private const val TOKEN = "token"
         private const val ACCESS_TOKEN = "access_token"
         private const val ACCOUNT_ID = "accountId"
-
-        // Endpoint favorite chat (/apiv1/graph/*) selalu di host yang sama dengan channelUrl
-        // tapi port-nya fixed 9443 — konfirmasi: response 404-nya dari Tomcat asli (bukan
-        // gateway kosong) begitu path /apiv1/graph/generative/chat dipanggil di port ini,
-        // beda dari /webchat/* (contact lookup, generative id, rating) yang TETAP di port
-        // channelUrl biasa (apiService) — dua service ini gak di host/port yang sama.
-        private const val GENERATIVE_API_PORT = 9443
-    }
-
-    // Cache in-memory, sengaja gak diexpire-check (testing only) — kalau expired, request
-    // berikutnya bakal gagal 401 dan cache-nya di-reset biar fetch ulang.
-    private var cachedGraphAuthToken: String? = null
-
-    // Kredensial dari DolphinCore.generativeAuthUsername/Password (TEST ONLY, beda per
-    // environment — lihat komentar di DolphinCore.kt), bukan di-hardcode di sini lagi.
-    private fun getGraphAuthToken(): Single<String> {
-        cachedGraphAuthToken?.let { return Single.just(it) }
-        val username = dolphinCore.generativeAuthUsername
-        val password = dolphinCore.generativeAuthPassword
-        if (username.isNullOrEmpty() || password.isNullOrEmpty()) {
-            return Single.error(Exception("generativeAuthUsername/Password belum di-set di DolphinCore"))
-        }
-        return generativeApiService.getGraphAuthToken(
-            GraphAuthRequest(username = username, password = password)
-        ).map { response ->
-            response.token.also { cachedGraphAuthToken = it }
-        }
     }
 
     private val apiService: DolphinApiService =
         RetrofitClient(dolphinCore.channelUrl).instance.create(DolphinApiService::class.java)
-
-    // Retrofit client khusus /apiv1/graph/* (favorite chat) — service terpisah dari webchat
-    // REST biasa, selalu di port 9443 di semua environment 3Dolphins.
-    private val generativeApiService: DolphinApiService =
-        RetrofitClient(buildGenerativeApiBaseUrl(dolphinCore.channelUrl)).instance.create(DolphinApiService::class.java)
-
-    private fun buildGenerativeApiBaseUrl(channelUrl: String): String {
-        val httpUrl = channelUrl.toHttpUrlOrNull() ?: return channelUrl
-        return httpUrl.newBuilder().port(GENERATIVE_API_PORT).build().toString()
-    }
 
     override fun getAccessToken(refreshToken: String?): Single<DolphinAccessToken> {
         val data = if (refreshToken != null) {
@@ -179,52 +141,58 @@ internal class DolphinLiveChatApiImpl(
         }
     }
 
-    // sessionToken/accessToken gak dipakai lagi di sini — rating & favorite sekarang satu
-    // keluarga endpoint (/dolphin/apiv1/graph/generative/chat, auth JWT), jangan dicampur
-    // sama /webchat/generative/rating (auth OAuth access_token) yang lama. Parameter tetap
-    // dipertahankan biar signature ChatConnector/StompConnector di atasnya gak perlu berubah.
     override fun sendGenerativeRating(
         generativeChatId: String, rating: String?, ratingFeedback: String?,
         sessionToken: String, accessToken: String
     ): Single<ResponseBody> {
-        return getGraphAuthToken().flatMap { token ->
-            generativeApiService.patchGenerativeChat(
-                body = GenerativeChatPatchRequest(id = generativeChatId, rating = rating, ratingFeedback = ratingFeedback),
-                auth = "$BEARER$token",
-            )
-        }.doOnError(::clearGraphAuthTokenIfUnauthorized)
-    }
-
-    override fun getFavoriteChats(
-        sessionId: String, page: Int, search: String?, favorite: Boolean, isSingleChat: Boolean,
-    ): Single<ResponseBody> {
-        return getGraphAuthToken().flatMap { token ->
-            generativeApiService.getFavoriteChats(
-                sessionId = sessionId,
-                page = page,
-                search = search,
-                favorite = favorite,
-                isSingleChat = isSingleChat,
-                auth = "$BEARER$token",
-            )
-        }.doOnError(::clearGraphAuthTokenIfUnauthorized)
+        return apiService.postGenerativeRating(
+            token = sessionToken,
+            accessToken = accessToken,
+            body = GenerativeChatPatchRequest(id = generativeChatId, rating = rating, ratingFeedback = ratingFeedback),
+        )
     }
 
     override fun toggleFavoriteChat(
-        generativeChatId: String, isFavorite: Boolean, accessToken: String,
+        generativeChatId: String, isFavorite: Boolean, sessionToken: String, accessToken: String,
     ): Single<ResponseBody> {
-        return getGraphAuthToken().flatMap { token ->
-            generativeApiService.patchGenerativeChat(
-                body = GenerativeChatPatchRequest(id = generativeChatId, favorite = isFavorite),
-                auth = "$BEARER$token",
-            )
-        }.doOnError(::clearGraphAuthTokenIfUnauthorized)
+        return apiService.postGenerativeRating(
+            token = sessionToken,
+            accessToken = accessToken,
+            body = GenerativeChatPatchRequest(id = generativeChatId, favorite = isFavorite),
+        )
     }
 
-    /** JWT graph auth expired/invalid — buang cache biar request berikutnya login ulang. */
-    private fun clearGraphAuthTokenIfUnauthorized(error: Throwable) {
-        if (error is HttpException && error.code() == 401) {
-            cachedGraphAuthToken = null
-        }
+    override fun getPanelHistory(
+        sessionToken: String, accessToken: String, accountId: String, count: Int,
+    ): Single<PanelHistoryResponse> {
+        return apiService.getPanelHistory(sessionToken, accessToken, accountId, count)
+    }
+
+    override fun getTicketHistory(
+        ticketNumber: String, accountId: String, sessionToken: String, accessToken: String,
+        chatHistoryParser: ChatHistoryParser,
+    ): Single<List<Chat?>> {
+        val sTicketList = apiService.getTicketHistory(ticketNumber, accountId, sessionToken, accessToken)
+        return convertSingleTicketListToSingleChatList(sTicketList, chatHistoryParser)
+    }
+
+    override fun getTicketNumber(sessionToken: String, accessToken: String): Single<String> {
+        return apiService.getTicketNumber(sessionToken, accessToken).map { it.ticketNumber }
+    }
+
+    override fun deletePanelHistory(
+        ticketNumber: String, accountId: String, sessionToken: String, accessToken: String,
+    ): Single<ResponseBody> {
+        return apiService.deletePanelHistory(sessionToken, accessToken, accountId, ticketNumber)
+    }
+
+    override fun getGeneratingStatus(ticketId: String, sessionToken: String, accessToken: String): Single<GeneratingStatusResponse> {
+        return apiService.getGeneratingStatus(ticketId, sessionToken, accessToken)
+    }
+
+    override fun closeChat(
+        contactId: String, sessionToken: String, accessToken: String, withoutReply: Boolean,
+    ): Single<ResponseBody> {
+        return apiService.closeChat(contactId, sessionToken, accessToken, withoutReply)
     }
 }

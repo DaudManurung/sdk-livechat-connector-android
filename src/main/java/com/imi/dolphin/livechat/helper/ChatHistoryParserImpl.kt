@@ -54,7 +54,11 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val isHumanAgent = !ticket.agentName.isNullOrEmpty() && ticket.assignedAgent != CONSTANT_TICKET_AUTOMATION
 
         return DolphinAgent(
-            userId = ticket.assignedAgent.ifEmpty { "bot" },
+            // ticket.assignedAgent dideklarasikan non-null di model, tapi Gson (skip
+            // constructor Kotlin lewat Unsafe) beneran bisa ninggalin ini null kalau field
+            // "assignedAgent" gak ada di JSON (kejadian nyata di pesan jawaban bot) — makanya
+            // .orEmpty() dulu sebelum .ifEmpty, biar gak NPE di isEmpty() virtual call.
+            userId = ticket.assignedAgent.orEmpty().ifEmpty { "bot" },
             name = if (isHumanAgent) ticket.agentName else "bot",
             avatar = ticket.agentAvatar.orEmpty(),
             isHumanAgent = isHumanAgent
@@ -71,10 +75,11 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val displayText = reactionEmojiFromRawMessage(ticket.message) ?: ticket.message
 
         return Chat(
-            id = ticket.transactionId!!,
+            id = ticket.transactionId ?: ticket.id,
             answer = ticket.answer,
             text = displayText,
             type = Chat.Type.TEXT,
+            createdAt = cal.time,
             feedbackFormUrl = extractFeedbackFormUrl(ticket.message),
             sourceDocuments = parseSourceDocuments(ticket.sourceDocument),
         )
@@ -86,6 +91,7 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val chat = Chat(
             answer = true,
             type = Chat.Type.QUICK_REPLY,
+            createdAt = cal.time,
         )
 
         buildQuickReplyListFromMessage(dolphinTicket.message ?: "", chat)
@@ -99,6 +105,7 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val chat = Chat(
             answer = true,
             type = Chat.Type.BUTTON_CAROUSEL,
+            createdAt = cal.time,
         )
 
         buildButtonCarouselListFromMessage(

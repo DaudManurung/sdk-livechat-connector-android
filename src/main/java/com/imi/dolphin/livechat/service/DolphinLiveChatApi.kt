@@ -4,6 +4,8 @@ import android.provider.ContactsContract.CommonDataKinds.Email
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.GeneratingStatusResponse
+import com.imi.dolphin.livechat.model.PanelHistoryResponse
 import io.reactivex.rxjava3.core.Single
 import okhttp3.ResponseBody
 import java.io.File
@@ -65,26 +67,57 @@ internal interface DolphinLiveChatApi {
     ): Single<ResponseBody>
 
     /**
-     * Ambil list chat generative (favorite atau semua riwayat). Hasilnya berupa page (0-based).
-     * Porting dari endpoint GET /dolphin/apiv1/graph/generative/history di web.
-     */
-    fun getFavoriteChats(
-        sessionId: String,
-        page: Int = 0,
-        search: String? = null,
-        favorite: Boolean = true,
-        isSingleChat: Boolean = false,
-    ): Single<ResponseBody>
-
-    /**
      * Toggle favorite sebuah chat generative (add atau remove).
-     * Pakai endpoint PATCH /apiv1/graph/generative/chat — endpoint yang sama dengan rating.
+     * Pakai endpoint POST /webchat/generative/rating — endpoint yang sama dengan rating.
      * `isFavorite` = true untuk add, false untuk remove.
      */
     fun toggleFavoriteChat(
         generativeChatId: String,
         isFavorite: Boolean,
+        sessionToken: String,
         accessToken: String,
+    ): Single<ResponseBody>
+
+    /**
+     * Daftar ticket/sesi percakapan di panel history (level sesi, bukan per-pesan) — beda
+     * dari [getConversation] (bubble aktif) dan [getTicketHistory] (pesan dalam 1 ticket).
+     */
+    fun getPanelHistory(
+        sessionToken: String,
+        accessToken: String,
+        accountId: String,
+        count: Int = 10,
+    ): Single<PanelHistoryResponse>
+
+    /** Detail pesan-pesan dalam satu ticket tertentu. */
+    fun getTicketHistory(
+        ticketNumber: String,
+        accountId: String,
+        sessionToken: String,
+        accessToken: String,
+        chatHistoryParser: ChatHistoryParser,
+    ): Single<List<Chat?>>
+
+    /** Ticket number aktif untuk session ini. */
+    fun getTicketNumber(sessionToken: String, accessToken: String): Single<String>
+
+    /** Hapus satu entri ticket dari panel history. */
+    fun deletePanelHistory(
+        ticketNumber: String,
+        accountId: String,
+        sessionToken: String,
+        accessToken: String,
+    ): Single<ResponseBody>
+
+    /** Polling status generate AI (mis. GENERATED) berdasarkan ticketId. */
+    fun getGeneratingStatus(ticketId: String, sessionToken: String, accessToken: String): Single<GeneratingStatusResponse>
+
+    /** Tutup ticket aktif — dipanggil sebelum mulai chat baru. */
+    fun closeChat(
+        contactId: String,
+        sessionToken: String,
+        accessToken: String,
+        withoutReply: Boolean = true,
     ): Single<ResponseBody>
 
 }

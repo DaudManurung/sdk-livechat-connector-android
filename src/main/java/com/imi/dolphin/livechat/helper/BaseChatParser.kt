@@ -21,7 +21,7 @@ import java.util.Date
 
 
 internal open class BaseChatParser(
-    var dolphinCore: DolphinCore, private var dolphinAccessToken: DolphinAccessToken
+    var dolphinCore: DolphinCore, var dolphinAccessToken: DolphinAccessToken
 ) {
     companion object {
         const val MEDIA_IMAGES_BUTTON: String = "media-images-button"
@@ -165,15 +165,26 @@ internal open class BaseChatParser(
 
             (0 until jsonArray.length()).mapNotNull { i ->
                 val obj = jsonArray.optJSONObject(i) ?: return@mapNotNull null
+                val filePath = obj.optString("file_path").takeIf { it.isNotEmpty() }
                 ChatSourceDocument(
                     id = obj.optString(CONSTANT_ID).takeIf { it.isNotEmpty() },
                     title = obj.optString(CONSTANT_TITLE).takeIf { it.isNotEmpty() } ?: "Document",
-                    filePath = obj.optString("file_path").takeIf { it.isNotEmpty() },
+                    filePath = filePath,
                     downloadable = obj.optBoolean("downloadable", false),
+                    url = filePath?.let { parseFileLink(it) },
                 )
             }.takeIf { it.isNotEmpty() }
         } catch (e: JSONException) {
             Timber.tag("parseSourceDocuments").e(e)
+            null
+        }
+    }
+
+    /** `file_path` adalah JSON string bersarang `{bucket, filename, contentType, fileLink}`. */
+    private fun parseFileLink(filePathJson: String): String? {
+        return try {
+            JSONObject(filePathJson).optString("fileLink").takeIf { it.isNotEmpty() }
+        } catch (e: JSONException) {
             null
         }
     }

@@ -25,14 +25,6 @@ data class DolphinCore(
     // Tampilkan daftar "Sources" (dokumen rujukan) di bawah jawaban AI generative,
     // porting dari `Chat.enable_show_document_source` di web. Default false.
     val enableShowDocumentSource : Boolean = false,
-    // TEST ONLY — JANGAN dipakai di app production. Endpoint /dolphin/apiv1/graph/*
-    // (favorite chat & rating) butuh JWT dari POST /dolphin/apiv1/graph/auth, yang minta
-    // username/password akun asli (bukan client credential), dan kredensial ini BEDA per
-    // environment/tenant (mis. beta vs Apollo pakai akun berbeda) — makanya di-configure
-    // di sini, bukan di-hardcode di SDK. Null = fitur favorite/rating gak akan bisa fetch
-    // token (getFavoriteChats/toggleFavoriteChat/sendGenerativeRating bakal gagal).
-    val generativeAuthUsername : String? = null,
-    val generativeAuthPassword : String? = null,
     // Minta server ngirim jawaban generative secara streaming (token-by-token, chat
     // yang sama diupdate berkali-kali lewat Chat.State.STREAMING_FIRST -> STREAMING ->
     // GENERATED) alih-alih satu jawaban utuh langsung jadi. Porting dari `streaming_type`

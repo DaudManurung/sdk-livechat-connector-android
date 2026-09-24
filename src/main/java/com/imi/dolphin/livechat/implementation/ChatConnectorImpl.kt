@@ -61,11 +61,23 @@ class ChatConnectorImpl(
         stompConnector.sendGenerativeRating(generativeChatId, rating, feedback)
     }
 
-    override fun getFavoriteChats(page: Int, search: String?, favorite: Boolean) {
-        stompConnector.getFavoriteChats(page = page, search = search, favorite = favorite)
-    }
-
     override fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean) {
         stompConnector.toggleFavoriteChat(generativeChatId, isFavorite)
+    }
+
+    override fun getHistoryList(count: Int) {
+        stompConnector.getHistoryList(count)
+    }
+
+    override fun getTicketHistory(ticketNumber: String) {
+        stompConnector.getTicketHistory(ticketNumber)
+    }
+
+    override fun deleteHistoryItem(ticketNumber: String) {
+        stompConnector.deleteHistoryItem(ticketNumber)
+    }
+
+    override fun startNewChat() {
+        stompConnector.startNewChat()
     }
 }

@@ -24,17 +24,19 @@ import com.imi.dolphin.livechat.model.DolphinAgent
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 import com.imi.dolphin.livechat.model.GenerativeRatingType
+import com.imi.dolphin.livechat.model.HistoryItem
 import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.event.ChatEvent
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
 import com.imi.dolphin.livechat.model.event.GenerativeRatingEvent
 import com.imi.dolphin.livechat.model.event.HandoverEvent
+import com.imi.dolphin.livechat.model.event.HistoryDeleteEvent
+import com.imi.dolphin.livechat.model.event.HistoryListEvent
+import com.imi.dolphin.livechat.model.event.NewChatEvent
 import com.imi.dolphin.livechat.model.event.QueueEvent
 import com.imi.dolphin.livechat.model.event.RatingSubmittedEvent
 import com.imi.dolphin.livechat.model.event.Status
-import com.imi.dolphin.livechat.model.FavoriteChat
-import com.imi.dolphin.livechat.model.event.FavoriteChatListEvent
 import com.imi.dolphin.livechat.model.event.FavoriteToggleEvent
 import com.imi.dolphin.livechat.model.FileValidationResult
 import com.imi.dolphin.livechat.service.DolphinLiveChatApi
@@ -42,6 +44,7 @@ import com.imi.dolphin.livechat.service.DolphinLiveChatApiImpl
 import com.imi.dolphin.livechat.helper.FileValidationHelper
 import com.imi.dolphin.livechat.model.event.FileValidationEvent
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
+import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
 import io.reactivex.rxjava3.disposables.Disposable
@@ -49,6 +52,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.ResponseBody
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONObject
+import retrofit2.adapter.rxjava3.HttpException
 import timber.log.Timber
 import ua.naiksoftware.stomp.Stomp
 import ua.naiksoftware.stomp.StompClient
@@ -82,7 +86,17 @@ internal class StompConnector(
     private var compositeDisposable: CompositeDisposable = CompositeDisposable()
     private val sharedPreferencesService: SharedPreferencesService = SharedPreferencesService(context)
 
+    // Custom setter: sync ke chatHistoryParser tiap kali di-reassign (getAccessToken/
+    // refreshAccessToken/getAuthToken), soalnya chatHistoryParser cuma nyimpen reference
+    // dari saat construct (line di bawah) - reassign var ini doang gak nembus ke sana.
+    // Sebelumnya ini yang bikin mediaLink attachment (gambar/video/dll) di history selalu
+    // ke-generate dengan "?access_token=null" karena chatHistoryParser kepegang instance
+    // awal (accessToken masih null) selamanya.
     private var dolphinAccessToken: DolphinAccessToken = DolphinAccessToken()
+        set(value) {
+            field = value
+            chatHistoryParser.dolphinAccessToken = value
+        }
     private val dolphinLiveChatApi: DolphinLiveChatApi = DolphinLiveChatApiImpl(dolphinCore)
 
     // Tipe konkret (bukan interface ChatHistoryParser) supaya field `dolphinCore` di BaseChatParser
@@ -285,6 +299,26 @@ internal class StompConnector(
         }
     }
 
+    /**
+     * `getQueue()`/`getConversation()` ditembak begitu client terima STOMP CONNECTED — tapi
+     * server kadang belum selesai registrasi session-nya di titik itu, jadi request pertama
+     * bisa balik 401 walau token/session-nya valid (murni race, bukan auth beneran gagal).
+     * Retry singkat 1-2x sebelum nyerah nutup kemungkinan itu tanpa nge-mask 401 asli
+     * (mis. token expired) selama-lamanya.
+     */
+    private fun <T : Any> Single<T>.retryOnUnauthorized(maxRetries: Int = 2, delayMs: Long = 800): Single<T> {
+        return retryWhen { errors ->
+            errors.zipWith(Flowable.range(1, maxRetries + 1)) { error, attempt -> error to attempt }
+                .flatMap { (error, attempt) ->
+                    if (error is HttpException && error.code() == 401 && attempt <= maxRetries) {
+                        Flowable.timer(delayMs, TimeUnit.MILLISECONDS)
+                    } else {
+                        Flowable.error(error)
+                    }
+                }
+        }
+    }
+
     private fun getQueue() {
         if (dolphinCore.enableChatQueue) {
             compositeDisposable.add(
@@ -292,7 +326,8 @@ internal class StompConnector(
                     token = sessionToken,
                     accessToken = dolphinAccessToken.refreshToken.orEmpty(),
                     accountId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
-                ).subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+                ).retryOnUnauthorized()
+                    .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                     .subscribe(
                         { queue -> EventBus.getDefault().post(QueueEvent(queue)) },
                         { error -> TimberHelper.logThis().e(error, error.localizedMessage) })
@@ -309,7 +344,8 @@ internal class StompConnector(
                     socialId,
                     dolphinAccessToken.accessToken.orEmpty(),
                     chatHistoryParser = chatHistoryParser,
-                ).subscribeOn(Schedulers.io())
+                ).retryOnUnauthorized()
+                    .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread()).subscribe({ conversation ->
                         EventBus.getDefault().post(
                             ChatHistoryEvent(Status.SUCCESS, chatList = conversation, message = null)
@@ -691,71 +727,8 @@ internal class StompConnector(
     }
 
     /**
-     * Ambil list chat generative user — favorite (favorite=true) atau semua riwayat
-     * (favorite=false). Hasilnya di-post lewat FavoriteChatListEvent.
-     * Porting dari GET /dolphin/apiv1/graph/generative/history di web — dikonfirmasi dari
-     * curl widget web asli endpoint ini cuma butuh `sessionId` (session STOMP yang sudah
-     * ada begitu connect), BUKAN generativeConfigId seperti asumsi awal SDK ini.
-     */
-    fun getFavoriteChats(
-        page: Int = 0,
-        search: String? = null,
-        favorite: Boolean = true,
-        isSingleChat: Boolean = false,
-    ) {
-        if (sessionId.isEmpty()) {
-            Timber.w("getFavoriteChats: sessionId kosong, belum connect? skip fetch")
-            EventBus.getDefault().post(
-                FavoriteChatListEvent(Status.FAILED, message = "sessionId tidak tersedia, belum connect")
-            )
-            return
-        }
-
-        compositeDisposable.add(
-            dolphinLiveChatApi.getFavoriteChats(
-                sessionId = sessionId,
-                page = page,
-                search = search,
-                favorite = favorite,
-                isSingleChat = isSingleChat,
-            ).observeOn(AndroidSchedulers.mainThread())
-                .subscribe({ responseBody ->
-                    try {
-                        val json = JSONObject(responseBody.string())
-                        val dataArray = json.optJSONArray("data")
-                        val hasMore = json.optBoolean("hasMore", false)
-                        val items = mutableListOf<FavoriteChat>()
-                        if (dataArray != null) {
-                            for (i in 0 until dataArray.length()) {
-                                val obj = dataArray.getJSONObject(i)
-                                items.add(
-                                    FavoriteChat(
-                                        id = obj.optString("id"),
-                                        topic = obj.optString("topic").takeIf { it.isNotEmpty() },
-                                        question = obj.optString("question").takeIf { it.isNotEmpty() },
-                                        answer = obj.optString("answer").takeIf { it.isNotEmpty() },
-                                        conversationId = obj.optString("conversationId").takeIf { it.isNotEmpty() },
-                                        favorite = obj.optBoolean("favorite", true),
-                                        createdDate = if (obj.has("createdDate")) obj.getLong("createdDate") else null,
-                                    )
-                                )
-                            }
-                        }
-                        EventBus.getDefault().post(FavoriteChatListEvent(Status.SUCCESS, items, hasMore, page, favorite))
-                    } catch (e: Exception) {
-                        Timber.e(e, "getFavoriteChats: gagal parse response")
-                        EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, favorite = favorite, message = e.message))
-                    }
-                }, { error ->
-                    Timber.e(error, "getFavoriteChats: request gagal")
-                    EventBus.getDefault().post(FavoriteChatListEvent(Status.FAILED, favorite = favorite, message = error.message))
-                })
-        )
-    }
-
-    /**
      * Toggle favorite sebuah chat generative — add (true) atau remove (false).
-     * Porting dari PATCH /apiv1/graph/generative/chat di web.
+     * Porting dari POST /webchat/generative/rating di web.
      * Hasilnya di-post lewat FavoriteToggleEvent.
      */
     fun toggleFavoriteChat(generativeChatId: String, isFavorite: Boolean) {
@@ -764,6 +737,7 @@ internal class StompConnector(
                 dolphinLiveChatApi.toggleFavoriteChat(
                     generativeChatId = generativeChatId,
                     isFavorite = isFavorite,
+                    sessionToken = sessionToken,
                     accessToken = dolphinAccessToken.accessToken ?: accessToken,
                 ).observeOn(AndroidSchedulers.mainThread())
             }.subscribe({
@@ -775,6 +749,104 @@ internal class StompConnector(
             })
         )
     }
+
+    /**
+     * Ambil daftar riwayat ticket/sesi (drawer "Riwayat"). Porting dari POST /webchat/panel/history
+     * di web — endpoint ini gak punya param page, jadi "load more" cukup panggil ulang dengan
+     * `count` yang lebih besar (mis. 5, lalu 10, 15, dst). Hasilnya di-post lewat HistoryListEvent.
+     */
+    fun getHistoryList(count: Int = 5) {
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        compositeDisposable.add(
+            dolphinLiveChatApi.getPanelHistory(
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+                accountId = socialId,
+                count = count,
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ response ->
+                    val items = response.items.map {
+                        HistoryItem(
+                            ticketNumber = it.ticketNumber,
+                            firstMessageDate = it.firstMessageDate,
+                            ticketStatus = it.ticketStatus,
+                            topicMessage = it.topicMessage,
+                            agentAssigned = it.agentAssigned,
+                        )
+                    }
+                    EventBus.getDefault().post(HistoryListEvent(Status.SUCCESS, items, response.hasMore))
+                }, { error ->
+                    Timber.e(error, "getHistoryList gagal")
+                    EventBus.getDefault().post(HistoryListEvent(Status.FAILED, message = error.message))
+                })
+        )
+    }
+
+    /**
+     * Ambil pesan-pesan dalam satu ticket (buka item drawer "Riwayat"). Porting dari
+     * POST /webchat/tickethistory — hasilnya di-post lewat ChatHistoryEvent yang sama
+     * dengan history percakapan aktif ([getConversation]).
+     */
+    fun getTicketHistory(ticketNumber: String) {
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        compositeDisposable.add(
+            dolphinLiveChatApi.getTicketHistory(
+                ticketNumber = ticketNumber,
+                accountId = socialId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+                chatHistoryParser = chatHistoryParser,
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ chatList ->
+                    EventBus.getDefault().post(ChatHistoryEvent(Status.SUCCESS, chatList = chatList))
+                }, { error ->
+                    Timber.e(error, "getTicketHistory gagal untuk $ticketNumber")
+                    EventBus.getDefault().post(ChatHistoryEvent(Status.FAILED, message = error.message))
+                })
+        )
+    }
+
+    /** Hapus satu entri ticket dari panel history. Hasilnya di-post lewat HistoryDeleteEvent. */
+    fun deleteHistoryItem(ticketNumber: String) {
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        compositeDisposable.add(
+            dolphinLiveChatApi.deletePanelHistory(
+                ticketNumber = ticketNumber,
+                accountId = socialId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({
+                    Timber.d("deleteHistoryItem: $ticketNumber terhapus")
+                    EventBus.getDefault().post(HistoryDeleteEvent(Status.SUCCESS, ticketNumber))
+                }, { error ->
+                    Timber.e(error, "deleteHistoryItem gagal untuk $ticketNumber")
+                    EventBus.getDefault().post(HistoryDeleteEvent(Status.FAILED, ticketNumber, error.message))
+                })
+        )
+    }
+
+    /**
+     * Mulai chat baru (tombol "+" widget web) — tutup ticket lama di server SEBELUM app
+     * clear tampilan chat lokal, biar server gak nganggep pesan berikutnya masih nyambung
+     * ke ticket sebelumnya. Hasilnya di-post lewat NewChatEvent.
+     */
+    fun startNewChat() {
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        val accessToken = dolphinAccessToken.accessToken.orEmpty()
+        compositeDisposable.add(
+            dolphinLiveChatApi.closeChat(socialId, sessionToken, accessToken)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe({
+                    Timber.d("startNewChat: close ticket lama berhasil")
+                    EventBus.getDefault().post(NewChatEvent(Status.SUCCESS))
+                }, { error ->
+                    Timber.e(error, "startNewChat gagal")
+                    EventBus.getDefault().post(NewChatEvent(Status.FAILED, error.message))
+                })
+        )
+    }
+
     private fun buildChatPayload(message: String, triggerMenu: Boolean = false, displayText: String? = null): ChatPayload {
         val result = ChatPayload(
             message = message,
