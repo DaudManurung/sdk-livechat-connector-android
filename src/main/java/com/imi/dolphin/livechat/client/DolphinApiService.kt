@@ -79,8 +79,6 @@ internal interface DolphinApiService {
         @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
     ): Single<ResponseBody>
 
-    // === Generative Rating ===
-
     @GET("/webchat/contact/idWithSocialId")
     fun getContactIdBySocialId(
         @Query("token") token: String,
@@ -94,12 +92,6 @@ internal interface DolphinApiService {
         @Query("contactId") contactId: String,
     ): Single<ResponseBody>
 
-    /**
-     * POST /webchat/generative/rating — satu endpoint yang dipakai untuk BOTH toggle
-     * favorite DAN rating thumbs pesan generative. Field null di body = tidak di-update.
-     * Pakai access_token OAuth biasa (bukan JWT terpisah) — dikonfirmasi dari curl widget
-     * web asli di environment beta.
-     */
     @POST("/webchat/generative/rating")
     fun postGenerativeRating(
         @Query("token") token: String,
@@ -107,14 +99,6 @@ internal interface DolphinApiService {
         @Body body: GenerativeChatPatchRequest,
     ): Single<ResponseBody>
 
-    // === Panel History, Ticket History & Generating Status ===
-    // Dikonfirmasi dari curl widget web asli di environment beta.
-
-    /**
-     * POST /webchat/panel/history — daftar ticket/sesi percakapan di panel history (beda dari
-     * /webchat/conversation yang isinya bubble chat sesi aktif, dan beda dari /webchat/tickethistory
-     * yang isinya pesan-pesan DALAM satu ticket). Response: `{retentionDays, hasMore, items: [...]}`.
-     */
     @POST("/webchat/panel/history")
     @FormUrlEncoded
     fun getPanelHistory(
@@ -124,7 +108,6 @@ internal interface DolphinApiService {
         @Field("count") count: Int = 10,
     ): Single<PanelHistoryResponse>
 
-    /** POST /webchat/panel/history/delete — hapus satu entri ticket dari panel history. */
     @POST("/webchat/panel/history/delete")
     @FormUrlEncoded
     fun deletePanelHistory(
@@ -134,10 +117,6 @@ internal interface DolphinApiService {
         @Field("ticketNumber") ticketNumber: String,
     ): Single<ResponseBody>
 
-    /**
-     * POST /webchat/tickethistory — detail pesan-pesan dalam satu ticket tertentu. Shape
-     * response-nya sama persis dengan /webchat/conversation (list [DolphinTicket]).
-     */
     @POST("/webchat/tickethistory")
     @FormUrlEncoded
     fun getTicketHistory(
@@ -147,10 +126,6 @@ internal interface DolphinApiService {
         @Field("access_token") accessToken: String,
     ): Single<List<DolphinTicket?>>
 
-    /**
-     * POST /ticketNumber — ambil ticket number aktif untuk session ini. Beda dari endpoint
-     * lain, path ini TIDAK diprefix "/webchat".
-     */
     @POST("/ticketNumber")
     @FormUrlEncoded
     fun getTicketNumber(
@@ -158,10 +133,6 @@ internal interface DolphinApiService {
         @Field("access_token") accessToken: String,
     ): Single<TicketNumberResponse>
 
-    /**
-     * GET /webchat/generating/status — polling status generate AI (mis. GENERATED) berdasarkan
-     * ticketId. Server balik 415 tanpa header Content-Type ini walau request-nya GET tanpa body.
-     */
     @GET("/webchat/generating/status")
     fun getGeneratingStatus(
         @Query("ticketId") ticketId: String,
@@ -170,11 +141,13 @@ internal interface DolphinApiService {
         @Header("Content-Type") contentType: String = "application/json; chatset=utf-8",
     ): Single<GeneratingStatusResponse>
 
-    // === New Chat ===
-    // Dipanggil sebelum mulai chat baru (tombol "+" widget web) — tutup ticket lama di server.
-    // POST tanpa body (Content-Length: 0).
+    @POST("/webchat/clear/contact")
+    fun clearContact(
+        @Query("token") token: String,
+        @Query("access_token") accessToken: String,
+        @Query("contactId") contactId: String,
+    ): Single<ResponseBody>
 
-    /** POST /webchat/close — tutup ticket aktif. `withoutReply=true` = tutup tanpa perlu balasan. */
     @POST("/webchat/close")
     fun closeChat(
         @Query("contactId") contactId: String,

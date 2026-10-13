@@ -190,6 +190,10 @@ internal class DolphinLiveChatApiImpl(
         return apiService.getGeneratingStatus(ticketId, sessionToken, accessToken)
     }
 
+    override fun clearContact(contactId: String, sessionToken: String, accessToken: String): Single<ResponseBody> {
+        return apiService.clearContact(sessionToken, accessToken, contactId)
+    }
+
     override fun closeChat(
         contactId: String, sessionToken: String, accessToken: String, withoutReply: Boolean,
     ): Single<ResponseBody> {

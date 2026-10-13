@@ -45,7 +45,6 @@ internal open class BaseChatParser(
         val regexQuickReply: Regex = Regex(".*\\{replies.*")
         val regexButtonCarousel: Regex = Regex(".*\\{button.*")
 
-        // --- Pattern untuk klasifikasi ButtonActionType, porting dari renderButton() di web ---
         private const val CONSTANT_ACTION_NAME = "name"
         private const val CONSTANT_ACTION_VALUE = "value"
         private const val MARKER_FORM = "form.client"
@@ -53,35 +52,24 @@ internal open class BaseChatParser(
         private const val MARKER_THINK = "think.3dolphins.ai"
         private const val MARKER_WIDGET = "view=widget"
 
-        // Marker internal server buat automation/bot flow, BUKAN agent manusia beneran
-        // (dipakai buat exclude dari deteksi handover, lihat convertMessageToAgent()).
         const val CONSTANT_TICKET_AUTOMATION = "ticket-automation"
 
-        // --- Reaction bar (👍/👎): quick reply yang value-nya berupa marker survey ini ---
         private const val MARKER_LIKE_SURVEY = "{like-survey:"
         private const val MARKER_DISLIKE_SURVEY = "{dislike-survey:"
         const val REACTION_EMOJI_LIKE = "👍"
         const val REACTION_EMOJI_DISLIKE = "👎"
 
-        // Regex generik pendeteksi URL di dalam teks pesan (porting dari urlify() di web),
-        // dipakai buat nemuin link "Rate My Service" (URL yang mengandung "view=widget").
         private val REGEX_URL_IN_TEXT = Regex(
             "https?://(www\\.)?[-a-zA-Z0-9@:%.,_+~#=|]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_+.,~#?&/=|]*)" +
                     "|(www\\.)?[-a-zA-Z0-9@:%.,_+~#=|]{1,256}\\.[a-zA-Z0-9()]{1,6}\\b([-a-zA-Z0-9()@:%_+.,~#?&/=|]*)"
         )
 
-        // Sama persis dengan regex isValidUrl() di web (js/chat.js)
         private val REGEX_VALID_URL =
             Regex("(http|https)://(\\w+:{0,1}\\w*)?(\\S+)(:[0-9]+)?(/|/([\\w#!:.?+=&%!\\-/]))?")
 
-        // Deteksi sederhana markup HTML mentah (pengganti DOMParser di web, yang tidak tersedia di Android)
         private val REGEX_HTML_TAG = Regex("<[a-zA-Z][\\s\\S]*>")
     }
 
-    /**
-     * Parse mentah JSONArray `buttonValues` menjadi list [ButtonAction] yang sudah
-     * terklasifikasi tipenya (deeplink/form/payment/think/widget/html/quick reply).
-     */
     fun parseButtonActions(buttonValues: JSONArray?): List<ButtonAction> {
         if (buttonValues == null) return emptyList()
 
@@ -112,34 +100,23 @@ internal open class BaseChatParser(
 
     private fun isHtmlString(value: String): Boolean = REGEX_HTML_TAG.containsMatchIn(value)
 
-    /** Klasifikasi apakah sebuah quick reply itu reaction bar (like/dislike) atau quick reply biasa. */
     fun classifyQuickReplyReaction(value: String): QuickReplyReactionType = when {
         value.startsWith(MARKER_LIKE_SURVEY) -> QuickReplyReactionType.LIKE
         value.startsWith(MARKER_DISLIKE_SURVEY) -> QuickReplyReactionType.DISLIKE
         else -> QuickReplyReactionType.NONE
     }
 
-    /** Emoji yang ditampilkan buat reaction tertentu, atau null kalau bukan reaction. */
     fun reactionEmoji(reactionType: QuickReplyReactionType): String? = when (reactionType) {
         QuickReplyReactionType.LIKE -> REACTION_EMOJI_LIKE
         QuickReplyReactionType.DISLIKE -> REACTION_EMOJI_DISLIKE
         QuickReplyReactionType.NONE -> null
     }
 
-    /**
-     * Kalau teks pesan mentah ini sebenarnya reaction bar yang tersimpan sebagai history
-     * (mis. ticket.message == "{like-survey:xxxx}"), kembalikan emoji penggantinya.
-     * Null kalau teks ini bukan reaction survey.
-     */
     fun reactionEmojiFromRawMessage(rawMessage: String?): String? {
         if (rawMessage.isNullOrEmpty()) return null
         return reactionEmoji(classifyQuickReplyReaction(rawMessage))
     }
 
-    /**
-     * Cari URL "Rate My Service" (mengandung "view=widget") di dalam sebuah teks pesan.
-     * Null kalau tidak ada URL semacam itu di teks tersebut.
-     */
     fun extractFeedbackFormUrl(text: String?): String? {
         if (text.isNullOrEmpty()) return null
         return REGEX_URL_IN_TEXT.findAll(text)
@@ -147,14 +124,6 @@ internal open class BaseChatParser(
             .firstOrNull { it.contains(MARKER_WIDGET) }
     }
 
-    /**
-     * Parse `sourceDocument` (JSON string array of {title, file_path, downloadable, id}) jadi
-     * List<ChatSourceDocument>, porting dari buildSourceDocumentHtml() di web.
-     *
-     * Null kalau: fitur dimatikan (enableShowDocumentSource = false), raw-nya kosong,
-     * gagal di-parse, atau hasilnya bukan array/array kosong — sama seperti web yang
-     * return string kosong ('') di semua kondisi itu (biar app cukup cek null utk skip render).
-     */
     fun parseSourceDocuments(raw: String?): List<ChatSourceDocument>? {
         if (!dolphinCore.enableShowDocumentSource) return null
         if (raw.isNullOrEmpty()) return null
@@ -180,7 +149,6 @@ internal open class BaseChatParser(
         }
     }
 
-    /** `file_path` adalah JSON string bersarang `{bucket, filename, contentType, fileLink}`. */
     private fun parseFileLink(filePathJson: String): String? {
         return try {
             JSONObject(filePathJson).optString("fileLink").takeIf { it.isNotEmpty() }
@@ -387,14 +355,6 @@ internal open class BaseChatParser(
     }
 
     fun convertMessageToAgent(message: ChatPayload): DolphinAgent {
-        // FIX: sebelumnya kode ini cek `agent.userId`/`agent.name`/`agent.avatar` yang baru saja
-        // dibuat dari `DolphinAgent()` (selalu null/kosong), bukan `message.xxx` yang datang dari
-        // server. Akibatnya agent.name SELALU jatuh ke fallback "bot", walau pesannya sebenarnya
-        // dari agent manusia. Ini yang bikin handover nggak pernah kedetek.
-        //
-        // isHumanAgent = true kalau agentName ada isinya DAN bukan "ticket-automation"
-        // (marker internal buat automation/bot, bukan agent manusia beneran) — mengikuti logic
-        // di web (incomingMessage(): isEmptyData(payload.agentName) && payload.agent !== "ticket-automation").
         val isHumanAgent = !message.agentName.isNullOrEmpty() && message.agent != CONSTANT_TICKET_AUTOMATION
 
         return DolphinAgent(

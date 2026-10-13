@@ -112,6 +112,9 @@ internal interface DolphinLiveChatApi {
     /** Polling status generate AI (mis. GENERATED) berdasarkan ticketId. */
     fun getGeneratingStatus(ticketId: String, sessionToken: String, accessToken: String): Single<GeneratingStatusResponse>
 
+    /** Reset conversation view kontak di server ("Chat Cleared") — dipanggil sebelum mulai chat baru. */
+    fun clearContact(contactId: String, sessionToken: String, accessToken: String): Single<ResponseBody>
+
     /** Tutup ticket aktif — dipanggil sebelum mulai chat baru. */
     fun closeChat(
         contactId: String,

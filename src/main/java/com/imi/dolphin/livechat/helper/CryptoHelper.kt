@@ -45,7 +45,7 @@ internal object CryptoHelper {
             }
         } catch (e: Exception) {
             Timber.e(e, "Decryption failed on key: $key, value: $value")
-            value // Return original value in case of failure
+            value
         }
     }
 

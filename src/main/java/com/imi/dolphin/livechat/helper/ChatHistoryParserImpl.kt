@@ -37,9 +37,6 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
 
             if (dataValid) {
                 chat.state = Chat.State.SENT
-                // Ikut isi dolphinAgent dari data ticket, sama seperti pesan live, supaya history
-                // lama juga bisa dipakai app buat cek chat.dolphinAgent?.isHumanAgent (mis. render
-                // ulang badge "sudah di-handle agent" saat history di-load).
                 chat.dolphinAgent = convertTicketToAgent(ticket)
                 chatList.add(chat)
             }
@@ -54,10 +51,6 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val isHumanAgent = !ticket.agentName.isNullOrEmpty() && ticket.assignedAgent != CONSTANT_TICKET_AUTOMATION
 
         return DolphinAgent(
-            // ticket.assignedAgent dideklarasikan non-null di model, tapi Gson (skip
-            // constructor Kotlin lewat Unsafe) beneran bisa ninggalin ini null kalau field
-            // "assignedAgent" gak ada di JSON (kejadian nyata di pesan jawaban bot) — makanya
-            // .orEmpty() dulu sebelum .ifEmpty, biar gak NPE di isEmpty() virtual call.
             userId = ticket.assignedAgent.orEmpty().ifEmpty { "bot" },
             name = if (isHumanAgent) ticket.agentName else "bot",
             avatar = ticket.agentAvatar.orEmpty(),
@@ -68,10 +61,6 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
     private fun parseHistoryChatText(ticket: DolphinTicket): Chat {
         val cal = Calendar.getInstance()
         cal.timeInMillis = ticket.createdDate
-
-        // Kalau ticket ini sebenarnya reaction bar yang tersimpan sebagai teks mentah
-        // ("{like-survey:xxxx}" / "{dislike-survey:xxxx}"), tampilkan sebagai emoji,
-        // bukan teks mentahnya — sama seperti histori di web.
         val displayText = reactionEmojiFromRawMessage(ticket.message) ?: ticket.message
 
         return Chat(
