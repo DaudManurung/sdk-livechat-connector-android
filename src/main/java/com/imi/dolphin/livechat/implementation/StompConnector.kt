@@ -44,6 +44,7 @@ import com.imi.dolphin.livechat.service.DolphinLiveChatApiImpl
 import com.imi.dolphin.livechat.helper.FileValidationHelper
 import com.imi.dolphin.livechat.model.event.FileValidationEvent
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
+import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Flowable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.CompositeDisposable
@@ -79,6 +80,8 @@ internal class StompConnector(
         const val TOPIC_ACK_ENDPOINT: String = "/topic/ack-"
         const val TOPIC_MESSAGE_ENDPOINT: String = "/topic/message-"
         const val WEBCHAT_WEBSOCKET_ENDPOINT: String = "/webchat/websocket?access_token="
+        const val MAX_INITIAL_CONNECT_RETRIES = 3
+        const val INITIAL_RETRY_BASE_DELAY_MS = 1000L
         val REGEX_QUICK_REPLY = Regex(".*\\{replies.*")
         val REGEX_BUTTON = Regex(".*\\{button.*")
     }
@@ -107,13 +110,42 @@ internal class StompConnector(
     private val generativeChatIdByTransaction = mutableMapOf<String, String>()
     private val generativeStreamIdleDisposableByTransaction = mutableMapOf<String, Disposable>()
 
+    private var stompDisposables: CompositeDisposable = CompositeDisposable()
+    private var retryDisposable: Disposable? = null
+    private var initialConnectAttempts = 0
+    private var hasConnectedOnce = false
+
     private fun disconnect() {
+        cancelPendingRetry()
         compositeDisposable.dispose()
-        stompClient.takeIf { it.isConnected }?.run {
-            disconnect()
-        }
+        stompDisposables.dispose()
+        if (::stompClient.isInitialized && stompClient.isConnected) stompClient.disconnect()
         resetCompositeDisposable()
         handedOverToAgent = false
+        hasConnectedOnce = false
+        initialConnectAttempts = 0
+    }
+
+    private fun cancelPendingRetry() {
+        retryDisposable?.dispose()
+        retryDisposable = null
+    }
+
+    private fun scheduleInitialConnectRetry(reason: String?): Boolean {
+        if (hasConnectedOnce || initialConnectAttempts >= MAX_INITIAL_CONNECT_RETRIES) return false
+        if (retryDisposable?.isDisposed == false) return true
+
+        initialConnectAttempts++
+        val delayMs = INITIAL_RETRY_BASE_DELAY_MS shl (initialConnectAttempts - 1)
+        Timber.w("STOMP connect gagal ($reason), retry $initialConnectAttempts/$MAX_INITIAL_CONNECT_RETRIES dalam ${delayMs}ms")
+
+        retryDisposable = Completable.timer(delayMs, TimeUnit.MILLISECONDS)
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe {
+                retryDisposable = null
+                connect()
+            }
+        return true
     }
 
     private fun resetCompositeDisposable() {
@@ -177,12 +209,16 @@ internal class StompConnector(
         Timber.d("Connecting to: $uri")
         sessionToken = AuthHelper.generatePlainToken(dolphinProfile)
 
+        stompDisposables.dispose()
+        stompDisposables = CompositeDisposable()
+        if (::stompClient.isInitialized) stompClient.disconnect()
+
         stompClient = Stomp.over(Stomp.ConnectionProvider.OKHTTP, uri)
             .withClientHeartbeat(25000)
             .withServerHeartbeat(25000)
 
-        compositeDisposable.add(subscribeToLifeCycleStomp())
-        compositeDisposable.add(subscribeToMessageStomp())
+        stompDisposables.add(subscribeToLifeCycleStomp())
+        stompDisposables.add(subscribeToMessageStomp())
 
         stompClient.connect(buildStompHeader())
     }
@@ -245,6 +281,8 @@ internal class StompConnector(
     private fun onReceiveLifeCycleStomp(lifecycleEvent: LifecycleEvent) {
         when (lifecycleEvent.type) {
             LifecycleEvent.Type.OPENED -> {
+                hasConnectedOnce = true
+                initialConnectAttempts = 0
                 Timber.tag("Connector").i("STOMP connected with uid: ${dolphinProfile.uid}")
                 getQueue()
                 getConversation()
@@ -253,28 +291,24 @@ internal class StompConnector(
             LifecycleEvent.Type.ERROR -> {
                 val message = "STOMP connection error : ${lifecycleEvent.message}"
                 Timber.logThis().e(message)
+                if (scheduleInitialConnectRetry(lifecycleEvent.message)) return
                 EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
             }
             LifecycleEvent.Type.CLOSED -> {
+                if (retryDisposable != null) return
                 Timber.logThis().i("STOMP connection closed.")
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.CLOSE))
             }
             LifecycleEvent.Type.FAILED_SERVER_HEARTBEAT -> {
                 val message = "STOMP failed server heartbeat..."
                 Timber.logThis().i(message)
+                if (scheduleInitialConnectRetry(message)) return
                 EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
             }
             else -> return
         }
     }
 
-    /**
-     * `getQueue()`/`getConversation()` ditembak begitu client terima STOMP CONNECTED — tapi
-     * server kadang belum selesai registrasi session-nya di titik itu, jadi request pertama
-     * bisa balik 401 walau token/session-nya valid (murni race, bukan auth beneran gagal).
-     * Retry singkat 1-2x sebelum nyerah nutup kemungkinan itu tanpa nge-mask 401 asli
-     * (mis. token expired) selama-lamanya.
-     */
     private fun <T : Any> Single<T>.retryOnUnauthorized(maxRetries: Int = 2, delayMs: Long = 800): Single<T> {
         return retryWhen { errors ->
             errors.zipWith(Flowable.range(1, maxRetries + 1)) { error, attempt -> error to attempt }
@@ -545,18 +579,7 @@ internal class StompConnector(
         sendChat(buildChatPayload(quickReply.value, false, displayText))
     }
 
-    /**
-     * Ambil `chat_id` generative untuk sebuah transactionId, dibutuhkan sebagai `id` saat
-     * kirim rating lewat sendGenerativeRating(). Chain 2 API (socialId -> contactId -> chat_id),
-     * sama seperti alur di web bundle.
-     *
-     * Kalau chat_id yang didapat ternyata masih "diklaim" transactionId lain (server belum
-     * commit record stream ini), retry sampai 5x dengan delay 1.5 detik — sama seperti web.
-     *
-     * Hasilnya di-post lewat GenerativeRatingEvent. Di-panggil otomatis oleh SDK saat state
-     * GENERATED tercapai (kalau `enableGenerativeRating = true`), tapi app boleh panggil
-     * manual juga (mis. untuk retry setelah FAILED).
-     */
+
     fun fetchGenerativeChatId(transactionId: String, retryCount: Int = 0) {
         if (!dolphinCore.enableGenerativeRating) return
         if (generativeChatIdByTransaction.containsKey(transactionId)) return
