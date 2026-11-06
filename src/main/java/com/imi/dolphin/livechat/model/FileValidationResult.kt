@@ -10,16 +10,9 @@ sealed class FileValidationResult {
     ) : FileValidationResult()
 
     enum class Reason {
-        /** Nama file (di luar ekstensi) mengandung karakter terlarang: ; . % */
         RESTRICTED_CHARACTER,
-
-        /** Ekstensi file tidak ada di daftar `DolphinCore.acceptFile` */
         EXTENSION_NOT_ACCEPTED,
-
-        /** Ukuran file melebihi `DolphinCore.maxUploadFileMb` */
         EXCEEDS_MAX_SIZE,
-
-        /** File tidak ada / tidak bisa dibaca */
         FILE_NOT_READABLE,
     }
 }

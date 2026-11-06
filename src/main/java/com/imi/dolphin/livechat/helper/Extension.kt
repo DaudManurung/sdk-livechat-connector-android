@@ -4,7 +4,7 @@ import android.webkit.MimeTypeMap
 import java.io.File
 
 fun File.getMimeType(): String? {
-    val extension = this.extension  // pakai File.extension, bukan dari URL
+    val extension = this.extension
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.lowercase())
-        ?: "application/octet-stream"  // fallback biar tidak crash
+        ?: "application/octet-stream"
 }

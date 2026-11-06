@@ -1,3 +1,6 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
 plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.android.library)
@@ -34,6 +37,15 @@ android {
     }
     kotlinOptions {
         jvmTarget = JavaVersion.VERSION_11.toString()
+    }
+
+    // Output AAR: dolphin-livechat-<buildType>-yyMMdd-HHmm.aar
+    val buildStamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMdd-HHmm"))
+    libraryVariants.all {
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "dolphin-livechat-${buildType.name}-$buildStamp.aar"
+        }
     }
 }
 

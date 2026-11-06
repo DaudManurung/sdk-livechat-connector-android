@@ -22,7 +22,7 @@ internal object DolphinMessageChiper {
     fun encryptMessage(message: ChatPayload, key: String): ChatPayload {
         require(key.isNotEmpty()) { "Encryption key cannot be empty" }
 
-        val encryptedMessage = message.copy() // Clone instead of modifying input
+        val encryptedMessage = message.copy()
 
         val secureRandom = SecureRandom()
         val iv = ByteArray(IV_SIZE).apply { secureRandom.nextBytes(this) }.encodeToString()
