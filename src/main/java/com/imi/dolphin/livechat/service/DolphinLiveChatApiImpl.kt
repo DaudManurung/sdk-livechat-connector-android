@@ -40,7 +40,7 @@ internal class DolphinLiveChatApiImpl(
     }
 
     private val apiService: DolphinApiService =
-        RetrofitClient(dolphinCore.channelUrl).instance.create(DolphinApiService::class.java)
+        RetrofitClient(dolphinCore.channelUrl, dolphinCore.enableNetworkLogging).instance.create(DolphinApiService::class.java)
 
     override fun getAccessToken(refreshToken: String?): Single<DolphinAccessToken> {
         val data = if (refreshToken != null) {
@@ -137,7 +137,7 @@ internal class DolphinLiveChatApiImpl(
             }
         }.map { responseBody ->
             val json = JSONObject(responseBody.string())
-            json.getString("chat_id")
+            if (json.isNull("chat_id")) "" else json.getString("chat_id")
         }
     }
 

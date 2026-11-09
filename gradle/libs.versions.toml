@@ -12,7 +12,6 @@ retrofit = "2.11.0"
 rxandroid = "3.0.2"
 rxjavaVersion = "3.1.10"
 timber = "5.0.1"
-stomp = "1.6.6"
 
 
 [libraries]
@@ -31,7 +30,6 @@ retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit
 rxandroid = { module = "io.reactivex.rxjava3:rxandroid", version.ref = "rxandroid" }
 rxjava3 = { module = "io.reactivex.rxjava3:rxjava", version.ref = "rxjavaVersion" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
-stomp-android = { module = "com.github.NaikSoftware:StompProtocolAndroid", version.ref = "stomp" }
 
 
 [plugins]

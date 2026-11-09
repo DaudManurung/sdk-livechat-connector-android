@@ -59,23 +59,12 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.15.0")
     implementation("com.jakewharton.timber:timber:5.0.1")
     implementation("androidx.core:core-ktx:1.12.0")
-    implementation("com.github.NaikSoftware:StompProtocolAndroid:1.6.6")
 }
 ```
 
-Tambahkan JitPack di `settings.gradle.kts`:
+Library STOMP sudah ikut di dalam AAR, jadi **tidak perlu** menambah dependency STOMP atau repo JitPack.
 
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        google()
-        mavenCentral()
-        maven("https://jitpack.io")
-    }
-}
-```
-
-> Lupa dependency (terutama STOMP) = crash `NoClassDefFoundError` saat runtime.
+> Kalau ada dependency di atas yang terlewat, aplikasi akan crash `NoClassDefFoundError` saat runtime.
 
 Permission `INTERNET` sudah dibawa SDK lewat manifest.
 
@@ -170,6 +159,7 @@ Wajib diisi: `clientId`, `clientSecret`, `channelUrl`. Sisanya opsional.
 | `acceptFile` | `null` | Ekstensi file yang boleh diupload |
 | `maxUploadFileMb` | `null` | Batas ukuran upload (MB) |
 | `maxUploadMessage` | `"Ukuran file melebihi batas maksimum [max_filesize]."` | Pesan error kalau file terlalu besar |
+| `enableNetworkLogging` | `false` | Tampilkan log request/response HTTP di Logcat. **Hanya untuk debug**, isinya memuat token dan data chat |
 
 Contoh:
 
