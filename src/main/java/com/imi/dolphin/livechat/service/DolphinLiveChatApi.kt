@@ -13,12 +13,14 @@ import java.io.File
 internal interface DolphinLiveChatApi {
     fun getAccessToken(refreshToken: String? = null): Single<DolphinAccessToken>
 
-    fun getConversation(
+    /**
+     * Pesan dari tiket yang belum di-close (kosong kalau tidak ada tiket terbuka).
+     * panel/history dipakai untuk mencari tiket terbuka, isi pesannya dari tickethistory.
+     */
+    fun getActiveTicketChat(
         token: String,
         accountId: String,
         accessToken: String,
-        loadMoreHistory : Boolean = true,
-        count : Int = 10,
         chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>>
 

@@ -27,16 +27,6 @@ internal interface DolphinApiService {
         const val HEADER_ACCEPT_APPLICATION_JSON = "application/json"
     }
 
-    @POST("/webchat/conversation")
-    @FormUrlEncoded
-    fun getConversation(
-        @Field("token") token: String,
-        @Field("access_token") accessToken: String,
-        @Field("contactid") socialId: String,
-        @Field("load_more_history") loadMoreHistory : Boolean,
-        @Field("count") count : Int,
-    ): Single<List<DolphinTicket?>>
-
     @POST("/webchat/queue")
     @FormUrlEncoded
     fun getQueue(

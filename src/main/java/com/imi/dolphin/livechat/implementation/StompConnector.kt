@@ -336,7 +336,7 @@ internal class StompConnector(
                 connectRetryAttempts = 0
                 Timber.tag("Connector").i("STOMP connected with uid: ${dolphinProfile.uid}")
                 getQueue()
-                getConversation()
+                restoreActiveChat()
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.SUCCESS))
             }
             LifecycleEvent.Type.ERROR -> {
@@ -391,25 +391,28 @@ internal class StompConnector(
         }
     }
 
-    private fun getConversation() {
-        if (dolphinCore.enableChatHistory) {
-            val socialId: String = dolphinProfile.phoneNumber + "-" + dolphinProfile.username
-            compositeDisposable.add(
-                dolphinLiveChatApi.getConversation(
-                    sessionToken,
-                    socialId,
-                    dolphinAccessToken.accessToken.orEmpty(),
-                    chatHistoryParser = chatHistoryParser,
-                ).retryOnUnauthorized()
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread()).subscribe({ conversation ->
-                        EventBus.getDefault().post(
-                            ChatHistoryEvent(Status.SUCCESS, chatList = conversation, message = null)
-                        )
-                        Timber.i(conversation.toString())
-                    }, { error -> TimberHelper.logThis().e(error, error.localizedMessage) }),
-            )
-        }
+    /** Muat ulang chat dari tiket yang belum di-close (hanya kalau enableChatHistory = true). */
+    private fun restoreActiveChat() {
+        if (!dolphinCore.enableChatHistory) return
+
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        compositeDisposable.add(
+            dolphinLiveChatApi.getActiveTicketChat(
+                token = sessionToken,
+                accountId = socialId,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+                chatHistoryParser = chatHistoryParser,
+            ).retryOnUnauthorized()
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ chats ->
+                    EventBus.getDefault().post(ChatHistoryEvent(Status.SUCCESS, chatList = chats, message = null))
+                    Timber.i("restoreActiveChat: ${chats.size} pesan dari tiket aktif (${chats.mapNotNull { it?.id }.toSet().size} id unik)")
+                }, { error ->
+                    TimberHelper.logThis().e(error, error.localizedMessage)
+                    EventBus.getDefault().post(ChatHistoryEvent(Status.FAILED, message = error.message))
+                }),
+        )
     }
 
     /**

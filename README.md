@@ -5,6 +5,7 @@ SDK Kotlin untuk menghubungkan aplikasi Android ke live chat [3Dolphins](https:/
 - Min Android API **26**, Java **11+**
 - Event dikirim lewat **EventBus**
 - Mendukung: chat teks & file, bot streaming, handover ke agent, antrian, riwayat chat, rating 👍/👎, favorite, dan sumber dokumen
+- Referensi teknis per fungsi, event, dan endpoint: [docs/TECHNICAL.md](docs/TECHNICAL.md)
 
 ---
 
@@ -149,7 +150,7 @@ Wajib diisi: `clientId`, `clientSecret`, `channelUrl`. Sisanya opsional.
 | `channelUrl` | – | URL server channel |
 | `triggerMenu` | `null` | Menu/topik yang otomatis dikirim ke bot saat connect |
 | `showTriggerMenu` | `false` | Aktifkan trigger menu |
-| `enableChatHistory` | `false` | Saat connect, chat dari tiket yang **belum di-close** otomatis dimuat (lewat `ChatHistoryEvent`). Tiket yang sudah di-close tidak dimuat lagi, jadi setelah `startNewChat()` chat mulai kosong. Method riwayat (`getHistoryList`, `getTicketHistory`, ...) tetap bisa dipakai walau flag ini `false` |
+| `enableChatHistory` | `false` | Saat connect, chat dari tiket yang **belum di-close** otomatis dimuat (lewat `ChatHistoryEvent`). Tiket yang sudah di-close tidak dimuat lagi, jadi setelah `startNewChat()` chat mulai kosong. Kalau gagal dimuat, `ChatHistoryEvent` berstatus `FAILED` (isi `message`). Method riwayat (`getHistoryList`, `getTicketHistory`, ...) tetap bisa dipakai walau flag ini `false` |
 | `enableChatQueue` | `false` | Aktifkan antrian agent (muncul `QueueEvent`) |
 | `multiSession` | `null` | Atur mode multi session |
 | `streamingType` | `null` | Mode jawaban bot, contoh `"streaming"` |

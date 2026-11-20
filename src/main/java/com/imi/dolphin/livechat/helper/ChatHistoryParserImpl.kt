@@ -64,7 +64,7 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val displayText = reactionEmojiFromRawMessage(ticket.message) ?: ticket.message
 
         return Chat(
-            id = ticket.transactionId ?: ticket.id,
+            id = ticket.transactionId?.takeIf { it.isNotEmpty() } ?: ticket.id, // transactionId bisa "" (balasan dialog), jangan jadi id kosong
             answer = ticket.answer,
             text = displayText,
             type = Chat.Type.TEXT,

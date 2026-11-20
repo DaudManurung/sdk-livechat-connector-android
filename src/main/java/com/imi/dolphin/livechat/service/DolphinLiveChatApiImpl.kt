@@ -20,7 +20,6 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
-import retrofit2.adapter.rxjava3.HttpException
 import org.json.JSONObject
 import java.io.File
 
@@ -39,7 +38,7 @@ internal class DolphinLiveChatApiImpl(
         private const val ACCESS_TOKEN = "access_token"
         private const val ACCOUNT_ID = "accountId"
         private const val TICKET_STATUS_CLOSED = "Closed"
-        private const val CLOSED_TICKET_LOOKUP_COUNT = 20
+        private const val ACTIVE_TICKET_LOOKUP_COUNT = 20
     }
 
     private val contactIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -57,31 +56,21 @@ internal class DolphinLiveChatApiImpl(
         return apiService.getToken(data = data, auth = auth)
     }
 
-    override fun getConversation(
-        token: String, accountId: String, accessToken: String,
-        loadMoreHistory: Boolean, count: Int, chatHistoryParser: ChatHistoryParser
+    override fun getActiveTicketChat(
+        token: String, accountId: String, accessToken: String, chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
-        val sTicketList = apiService.getConversation(token, accessToken, accountId, loadMoreHistory, count)
-        return Single.zip(sTicketList, getClosedTicketNumbers(token, accessToken, accountId)) { tickets, closed ->
-            // /webchat/conversation tetap mengembalikan pesan tiket yang sudah di-close (tanpa penanda di pesannya),
-            // jadi dibuang berdasarkan ticketStatus dari panel/history. Selama tiket belum di-close, chatnya tetap tampil.
-            tickets.filter { it == null || it.ticketNumber == null || it.ticketNumber !in closed }
-        }.let { convertSingleTicketListToSingleChatList(it, chatHistoryParser) }
-    }
+        return apiService.getPanelHistory(token, accessToken, accountId, ACTIVE_TICKET_LOOKUP_COUNT)
+            .flatMap { response ->
+                // Tiket terbuka = ticketStatus selain "Closed". Kalau ada lebih dari satu, ambil yang terbaru.
+                val active = response.items
+                    .filter { !it.ticketStatus.equals(TICKET_STATUS_CLOSED, ignoreCase = true) }
+                    .maxByOrNull { it.firstMessageDate }
 
-    private fun getClosedTicketNumbers(token: String, accessToken: String, accountId: String): Single<Set<String>> {
-        return apiService.getPanelHistory(token, accessToken, accountId, CLOSED_TICKET_LOOKUP_COUNT)
-            .map { response ->
-                response.items
-                    .filter { it.ticketStatus.equals(TICKET_STATUS_CLOSED, ignoreCase = true) }
-                    .map { it.ticketNumber }
-                    .toSet()
-            }
-            .onErrorResumeNext { error ->
-                // 401 dibiarkan supaya ikut di-retry bersama request conversation; error lain tidak boleh
-                // menyembunyikan chat aktif, jadi restore lanjut tanpa filter.
-                if (error is HttpException && error.code() == 401) Single.error(error)
-                else Single.just(emptySet())
+                if (active == null) {
+                    Single.just(emptyList())
+                } else {
+                    getTicketHistory(active.ticketNumber, accountId, token, accessToken, chatHistoryParser)
+                }
             }
     }
 
