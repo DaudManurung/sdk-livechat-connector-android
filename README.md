@@ -149,11 +149,11 @@ Wajib diisi: `clientId`, `clientSecret`, `channelUrl`. Sisanya opsional.
 | `channelUrl` | – | URL server channel |
 | `triggerMenu` | `null` | Menu/topik yang otomatis dikirim ke bot saat connect |
 | `showTriggerMenu` | `false` | Aktifkan trigger menu |
-| `enableChatHistory` | `false` | Aktifkan fitur riwayat chat |
+| `enableChatHistory` | `false` | Saat connect, chat dari tiket yang **belum di-close** otomatis dimuat (lewat `ChatHistoryEvent`). Tiket yang sudah di-close tidak dimuat lagi, jadi setelah `startNewChat()` chat mulai kosong. Method riwayat (`getHistoryList`, `getTicketHistory`, ...) tetap bisa dipakai walau flag ini `false` |
 | `enableChatQueue` | `false` | Aktifkan antrian agent (muncul `QueueEvent`) |
 | `multiSession` | `null` | Atur mode multi session |
 | `streamingType` | `null` | Mode jawaban bot, contoh `"streaming"` |
-| `generativeStreamIdleTimeoutMs` | `6000` | Batas diam saat streaming sebelum dianggap selesai (ms) |
+| `generativeStreamIdleTimeoutMs` | `6000` | Cadangan: batas diam antar chunk sebelum jawaban dianggap selesai (ms). Untuk chunk pertama (placeholder "sedang diproses") dipakai 5x nilai ini. Normalnya selesai terdeteksi lewat `generating/status` |
 | `enableGenerativeRating` | `false` | Aktifkan rating 👍/👎 untuk jawaban AI |
 | `enableShowDocumentSource` | `false` | Sertakan sumber dokumen di jawaban AI |
 | `acceptFile` | `null` | Ekstensi file yang boleh diupload |
@@ -186,7 +186,7 @@ DolphinCore(
 |---|---|---|
 | `username` | ✅ | Nama user |
 | `email` | ✅ | Email user |
-| `phoneNumber` | ✅ | Nomor HP user |
+| `phoneNumber` | ✅ | Nomor HP user. SDK otomatis mengubah format lokal `0812...` (dan `+62...`) menjadi `62812...`, sama dengan web widget, supaya user yang sama di web dan mobile memakai contact yang sama |
 | `customerId` | – | ID customer di sistem kamu |
 | `uid` | – | ID unik user |
 | `customVariableJsonArray` | – | Data tambahan yang ikut dikirim ke server (`JSONArray`) |
@@ -265,6 +265,7 @@ Pakai `@Subscribe(threadMode = ThreadMode.MAIN)` kalau handler-nya menyentuh UI.
 | Event | Kapan muncul | Isi penting |
 |---|---|---|
 | `ConnectEvent` | Hasil `connect()` | `status` (`SUCCESS`/`FAILED`/`CLOSE`), `message` |
+| `ConnectRetryEvent` | SDK sedang menyambung ulang (connect awal gagal, atau koneksi putus setelah tersambung) | `attempt`, `maxAttempts`, `delayMs`, `afterConnected`, `reason` |
 | `ChatEvent` | Pesan masuk / keluar / status pesan | `status`, `type`, `chat`, `errorMessage` |
 | `HandoverEvent` | Chat pindah bot ↔ agent | `toHumanAgent`, `agentName`, `agentAvatar` |
 | `QueueEvent` | Posisi antrian berubah | `queue` |
@@ -272,7 +273,9 @@ Pakai `@Subscribe(threadMode = ThreadMode.MAIN)` kalau handler-nya menyentuh UI.
 | `HistoryListEvent` | Hasil `getHistoryList()` | `items`, `hasMore` |
 | `HistoryDeleteEvent` | Hasil `deleteHistoryItem()` | `status`, `ticketNumber` |
 | `NewChatEvent` | Hasil `startNewChat()` | `status` |
-| `GenerativeRatingEvent` | Tombol 👍/👎 boleh ditampilkan | `transactionId`, `generativeChatId` |
+| `GenerativeRatingEvent` | Jawaban AI **sudah selesai** dan tombol 👍/👎 boleh ditampilkan | `status`, `transactionId`, `generativeChatId` |
+| `GeneratingStatusEvent` | Status generate jawaban AI berubah (`QUEUEING` → `GENERATED`) | `transactionId`, `state`, `isGenerated` |
+| `GenerationStoppedEvent` | Jawaban AI dihentikan (hasil `cancelStreaming`) | `transactionId`, `stoppedMessage` (null = dihentikan sebelum ada teks) |
 | `RatingSubmittedEvent` | Hasil `sendGenerativeRating()` | `generativeChatId`, `rating`, `status` |
 | `FavoriteToggleEvent` | Hasil `toggleFavoriteChat()` | `generativeChatId`, `isFavorite` |
 | `FileValidationEvent` | `sendFile()` menolak file | `reason`, `message`, `fileName` |
@@ -356,20 +359,22 @@ Set `streamingType = "streaming"`. Jawaban bot datang bertahap, ditandai lewat `
 2. `STREAMING` → teks bertambah
 3. `GENERATED` → selesai
 
-User bisa membatalkan lewat `cancelStreaming(transactionId)`.
+User bisa membatalkan lewat `cancelStreaming(transactionId)`. Hasilnya datang lewat `GenerationStoppedEvent`: ganti bubble jawaban dengan `stoppedMessage` (atau teks seperti "Response not generated." kalau `null`) dan tandai "Stopped generating". Jawaban yang dihentikan tidak mengirim `GenerativeRatingEvent`.
 
 ### Rating 👍/👎
 
 Aktifkan `enableGenerativeRating = true`.
 
-1. Jawaban AI selesai (`GENERATED`) → SDK otomatis mengambil ID → `GenerativeRatingEvent`
+1. Selama AI generate, SDK otomatis menangkap ID (server hanya mengisinya saat generate). Begitu jawaban selesai → `GenerativeRatingEvent`
 2. Tampilkan tombol 👍/👎 pakai `generativeChatId` dari event tersebut
 3. User tap → `sendGenerativeRating(generativeChatId, GenerativeRatingType.UP)`
 4. Hasil di `RatingSubmittedEvent`
 
 > `generativeChatId` **bukan** `Chat.id`. Selalu ambil dari `GenerativeRatingEvent`.
 
-Kalau fetch ID gagal (`GenerativeRatingEvent` status `FAILED`), panggil `fetchGenerativeChatId(transactionId)` untuk retry.
+`FAILED` berarti ID tidak pernah tertangkap sampai jawaban selesai (mis. jawaban dari dialog/FAQ bukan LLM, jadi memang tidak bisa di-rating). Kalau mau coba lagi, panggil `fetchGenerativeChatId(transactionId)`, tapi server biasanya sudah mengosongkan ID setelah jawaban selesai.
+
+Status proses generate (`QUEUEING` → `GENERATED`) juga dikirim lewat `GeneratingStatusEvent`, bisa dipakai untuk indikator "AI sedang berpikir".
 
 Favorite: `toggleFavoriteChat(generativeChatId, true/false)` → hasil di `FavoriteToggleEvent`.
 
@@ -390,7 +395,7 @@ Kalau `enableChatQueue = true`, posisi antrian datang lewat `QueueEvent`.
 
 ### Riwayat chat
 
-Aktifkan `enableChatHistory = true`.
+Method di bawah berjalan sendiri dan tidak butuh `enableChatHistory`. Flag itu hanya mengatur apakah chat dari tiket yang masih terbuka dimuat otomatis saat connect.
 
 ```kotlin
 chatConnector.getHistoryList(count = 5)
@@ -411,6 +416,16 @@ Panggil **sebelum** membersihkan tampilan chat lokal. Ini mereset kontak dan men
 ---
 
 ## 9. Lifecycle
+
+### Retry dan reconnect
+
+Semua retry di SDK dibatasi **3x**: connect awal, reconnect setelah koneksi putus, ulang saat `401`, klaim ID rating, dan error polling status.
+
+- Kalau connect gagal atau WebSocket putus, SDK otomatis mencoba lagi (jeda 1s, 2s, 4s) dan mengirim `ConnectRetryEvent` sebelum tiap percobaan. Selama itu `ConnectEvent` `FAILED`/`CLOSE` **ditahan**.
+- Berhasil → `ConnectEvent` `SUCCESS`, lalu chat dari tiket yang belum di-close dimuat ulang (kalau `enableChatHistory = true`), jadi pesan yang sempat terlewat muncul lagi.
+- Semua percobaan habis → `ConnectEvent` `FAILED` (pesannya menyebut jumlah percobaan) lalu `CLOSE`. Setelah itu app harus memanggil `connect()` lagi.
+- `dispose()` tidak memicu reconnect. Memanggil `connect()` memulai hitungan percobaan dari nol.
+- Pesan chat yang gagal terkirim (`MESSAGE_SEND_FAILED`) tidak di-retry otomatis.
 
 - `DolphinLiveChatFactory.create()` + `init()` → sekali, saat startup
 - `getConnector()` → sekali per layar chat

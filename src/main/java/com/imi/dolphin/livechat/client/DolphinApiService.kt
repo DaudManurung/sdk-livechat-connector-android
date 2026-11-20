@@ -71,12 +71,20 @@ internal interface DolphinApiService {
         @Part("access_token") accessToken: RequestBody?
     ): Single<ResponseBody>
 
+    /**
+     * Hentikan generate jawaban AI. [ticketId] = transactionId jawaban bot (sama seperti generating/status).
+     * Kirim [stoppedBeforeGenerate] = true kalau belum ada teks yang tampil, atau [stoppedMessage] = teks sejauh ini.
+     */
     @POST("/webchat/generating/cancel")
-    @FormUrlEncoded
     fun cancelGenerating(
-        @FieldMap data: Map<String, String>,
-        @Header("Authorization") auth: String,
-        @Header("Accept") accept: String = HEADER_ACCEPT_APPLICATION_JSON
+        @Query("ticketId") ticketId: String,
+        @Query("token") token: String,
+        @Query("access_token") accessToken: String,
+        @Query("contactId") contactId: String,
+        @Query("ticketNumber") ticketNumber: String,
+        @Query("stoppedBeforeGenerate") stoppedBeforeGenerate: Boolean? = null,
+        @Query("stoppedMessage") stoppedMessage: String? = null,
+        @Header("Content-Type") contentType: String = "application/json; chatset=utf-8",
     ): Single<ResponseBody>
 
     @GET("/webchat/contact/idWithSocialId")

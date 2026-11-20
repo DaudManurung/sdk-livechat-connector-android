@@ -7,6 +7,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.imi.dolphin.livechat.connector.BaseChatConnector
 import com.imi.dolphin.livechat.helper.AuthHelper
+import com.imi.dolphin.livechat.helper.PhoneNumberNormalizer
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.helper.ChatHistoryParserImpl
@@ -29,7 +30,10 @@ import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.event.ChatEvent
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
+import com.imi.dolphin.livechat.model.event.ConnectRetryEvent
 import com.imi.dolphin.livechat.model.event.GenerativeRatingEvent
+import com.imi.dolphin.livechat.model.event.GeneratingStatusEvent
+import com.imi.dolphin.livechat.model.event.GenerationStoppedEvent
 import com.imi.dolphin.livechat.model.event.HandoverEvent
 import com.imi.dolphin.livechat.model.event.HistoryDeleteEvent
 import com.imi.dolphin.livechat.model.event.HistoryListEvent
@@ -72,16 +76,33 @@ import java.util.concurrent.TimeUnit
 
 internal class StompConnector(
     private val dolphinCore: DolphinCore,
-    private val dolphinProfile: DolphinProfile,
+    dolphinProfile: DolphinProfile,
     private val context: Context
 ) :
     BaseChatConnector() {
+    // Profile milik pemanggil, hanya untuk menulis balik `uid`. Semua logika SDK memakai salinan dengan nomor ternormalisasi.
+    private val callerProfile: DolphinProfile = dolphinProfile
+    private val dolphinProfile: DolphinProfile = dolphinProfile.copy(
+        phoneNumber = PhoneNumberNormalizer.normalize(dolphinProfile.phoneNumber)
+    ).also {
+        if (it.phoneNumber != dolphinProfile.phoneNumber) {
+            Timber.d("phoneNumber dinormalisasi ke format 62 (nomor lokal 0xxx diganti jadi 62xxx)")
+        }
+    }
+
     companion object {
         const val TOPIC_ACK_ENDPOINT: String = "/topic/ack-"
         const val TOPIC_MESSAGE_ENDPOINT: String = "/topic/message-"
         const val WEBCHAT_WEBSOCKET_ENDPOINT: String = "/webchat/websocket?access_token="
-        const val MAX_INITIAL_CONNECT_RETRIES = 3
-        const val INITIAL_RETRY_BASE_DELAY_MS = 1000L
+        /** Batas SEMUA retry/reconnect di SDK: connect awal, reconnect setelah putus, 401, klaim chat_id, error polling status. */
+        const val MAX_RETRIES = 3
+        const val RETRY_BASE_DELAY_MS = 1000L
+        const val GENERATIVE_POLL_INTERVAL_MS = 1000L
+        const val GENERATIVE_ID_MAX_ATTEMPTS = 60
+        const val GENERATING_STATUS_MAX_ATTEMPTS = 90
+        const val GENERATING_STATUS_MAX_ERRORS = MAX_RETRIES
+        // Chunk pertama (STREAMING_FIRST) biasanya cuma placeholder "sedang diproses", jadi timeout idle-nya lebih longgar.
+        const val FIRST_CHUNK_IDLE_MULTIPLIER = 5L
         val REGEX_QUICK_REPLY = Regex(".*\\{replies.*")
         val REGEX_BUTTON = Regex(".*\\{button.*")
     }
@@ -109,10 +130,14 @@ internal class StompConnector(
     private val generativeFetchPending = mutableSetOf<String>()
     private val generativeChatIdByTransaction = mutableMapOf<String, String>()
     private val generativeStreamIdleDisposableByTransaction = mutableMapOf<String, Disposable>()
+    private val generativeTrackingByTransaction = mutableMapOf<String, CompositeDisposable>()
+    private val generativeDoneTransactions = mutableSetOf<String>()
+    // Teks jawaban AI yang sudah tampil (chunk STREAMING bersifat kumulatif). Dipakai sebagai `stoppedMessage` saat cancel.
+    private val streamingTextByTransaction = mutableMapOf<String, String>()
 
     private var stompDisposables: CompositeDisposable = CompositeDisposable()
     private var retryDisposable: Disposable? = null
-    private var initialConnectAttempts = 0
+    private var connectRetryAttempts = 0
     private var hasConnectedOnce = false
 
     private fun disconnect() {
@@ -121,9 +146,12 @@ internal class StompConnector(
         stompDisposables.dispose()
         if (::stompClient.isInitialized && stompClient.isConnected) stompClient.disconnect()
         resetCompositeDisposable()
+        generativeTrackingByTransaction.clear()
+        generativeStreamIdleDisposableByTransaction.clear()
+        streamingTextByTransaction.clear()
         handedOverToAgent = false
         hasConnectedOnce = false
-        initialConnectAttempts = 0
+        connectRetryAttempts = 0
     }
 
     private fun cancelPendingRetry() {
@@ -131,13 +159,21 @@ internal class StompConnector(
         retryDisposable = null
     }
 
-    private fun scheduleInitialConnectRetry(reason: String?): Boolean {
-        if (hasConnectedOnce || initialConnectAttempts >= MAX_INITIAL_CONNECT_RETRIES) return false
+    /**
+     * Jadwalkan percobaan sambung ulang (connect awal gagal, atau koneksi putus setelah pernah tersambung).
+     * Maksimal [MAX_RETRIES] kali dengan jeda 1s, 2s, 4s.
+     * @return true kalau retry dijadwalkan (event gagal ditahan), false kalau percobaan sudah habis.
+     */
+    private fun scheduleConnectRetry(reason: String?): Boolean {
+        if (connectRetryAttempts >= MAX_RETRIES) return false
         if (retryDisposable?.isDisposed == false) return true
 
-        initialConnectAttempts++
-        val delayMs = INITIAL_RETRY_BASE_DELAY_MS shl (initialConnectAttempts - 1)
-        Timber.w("STOMP connect gagal ($reason), retry $initialConnectAttempts/$MAX_INITIAL_CONNECT_RETRIES dalam ${delayMs}ms")
+        connectRetryAttempts++
+        val delayMs = RETRY_BASE_DELAY_MS shl (connectRetryAttempts - 1)
+        Timber.w("STOMP connect gagal ($reason), retry $connectRetryAttempts/$MAX_RETRIES dalam ${delayMs}ms")
+        EventBus.getDefault().post(
+            ConnectRetryEvent(connectRetryAttempts, MAX_RETRIES, delayMs, hasConnectedOnce, reason)
+        )
 
         retryDisposable = Completable.timer(delayMs, TimeUnit.MILLISECONDS)
             .observeOn(AndroidSchedulers.mainThread())
@@ -148,9 +184,20 @@ internal class StompConnector(
         return true
     }
 
+    private fun withRetryInfo(message: String?): String? =
+        if (connectRetryAttempts > 0) "$message (gagal setelah $connectRetryAttempts kali percobaan ulang)" else message
+
     private fun resetCompositeDisposable() {
         compositeDisposable.takeIf { !it.isDisposed }?.dispose()
         compositeDisposable = CompositeDisposable()
+    }
+
+    /** Dipanggil app (ChatConnector.connect). Memulai koneksi baru dengan hitungan retry yang bersih. */
+    fun connectFresh() {
+        cancelPendingRetry()
+        connectRetryAttempts = 0
+        hasConnectedOnce = false
+        connect()
     }
 
     fun connect() {
@@ -185,10 +232,12 @@ internal class StompConnector(
                 .subscribe({ data ->
                     sessionUid = if (data.isNotEmpty()) data else generatedUid
                     dolphinProfile.uid = sessionUid
+                    callerProfile.uid = sessionUid
                     connect()
                 }, { error ->
                     sessionUid = generatedUid
                     dolphinProfile.uid = sessionUid
+                    callerProfile.uid = sessionUid
                     connect()
                 })
         )
@@ -247,7 +296,8 @@ internal class StompConnector(
                     refreshAccessToken()
                 }, { error ->
                     Timber.logThis().e(error)
-                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
+                    if (scheduleConnectRetry(error.message)) return@subscribe
+                    EventBus.getDefault().post(ConnectEvent(withRetryInfo(error.message), ConnectEvent.Status.FAILED))
                 })
         )
     }
@@ -262,7 +312,8 @@ internal class StompConnector(
                     connect()
                 }, { error ->
                     Timber.logThis().e(error)
-                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
+                    if (scheduleConnectRetry(error.message)) return@subscribe
+                    EventBus.getDefault().post(ConnectEvent(withRetryInfo(error.message), ConnectEvent.Status.FAILED))
                 })
         )
     }
@@ -282,7 +333,7 @@ internal class StompConnector(
         when (lifecycleEvent.type) {
             LifecycleEvent.Type.OPENED -> {
                 hasConnectedOnce = true
-                initialConnectAttempts = 0
+                connectRetryAttempts = 0
                 Timber.tag("Connector").i("STOMP connected with uid: ${dolphinProfile.uid}")
                 getQueue()
                 getConversation()
@@ -291,25 +342,27 @@ internal class StompConnector(
             LifecycleEvent.Type.ERROR -> {
                 val message = "STOMP connection error : ${lifecycleEvent.message}"
                 Timber.logThis().e(message)
-                if (scheduleInitialConnectRetry(lifecycleEvent.message)) return
-                EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
+                if (scheduleConnectRetry(lifecycleEvent.message)) return
+                EventBus.getDefault().post(ConnectEvent(withRetryInfo(message), ConnectEvent.Status.FAILED))
             }
             LifecycleEvent.Type.CLOSED -> {
                 if (retryDisposable != null) return
+                // dispose() oleh app membuang subscription lifecycle lebih dulu, jadi CLOSED di sini = koneksi putus (bukan atas kemauan app).
+                if (scheduleConnectRetry("koneksi ditutup")) return
                 Timber.logThis().i("STOMP connection closed.")
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.CLOSE))
             }
             LifecycleEvent.Type.FAILED_SERVER_HEARTBEAT -> {
                 val message = "STOMP failed server heartbeat..."
                 Timber.logThis().i(message)
-                if (scheduleInitialConnectRetry(message)) return
-                EventBus.getDefault().post(ConnectEvent(message, ConnectEvent.Status.FAILED))
+                if (scheduleConnectRetry(message)) return
+                EventBus.getDefault().post(ConnectEvent(withRetryInfo(message), ConnectEvent.Status.FAILED))
             }
             else -> return
         }
     }
 
-    private fun <T : Any> Single<T>.retryOnUnauthorized(maxRetries: Int = 2, delayMs: Long = 800): Single<T> {
+    private fun <T : Any> Single<T>.retryOnUnauthorized(maxRetries: Int = MAX_RETRIES, delayMs: Long = 800): Single<T> {
         return retryWhen { errors ->
             errors.zipWith(Flowable.range(1, maxRetries + 1)) { error, attempt -> error to attempt }
                 .flatMap { (error, attempt) ->
@@ -359,6 +412,16 @@ internal class StompConnector(
         }
     }
 
+    /**
+     * Error dari subscription topic. Kalau soketnya memang sedang tidak tersambung, penyebabnya sudah dilaporkan
+     * lewat lifecycle (ERROR/CLOSED) bersama jalur retry, jadi tidak perlu `FAILED` kedua (dan tidak boleh bocor di sela retry).
+     */
+    private fun reportTopicError(error: Throwable) {
+        Timber.e(error, error.message)
+        if (::stompClient.isInitialized && !stompClient.isConnected) return
+        EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
+    }
+
     private fun subscribeToMessageStomp(): Disposable {
         val headers = mutableListOf(StompHeader(CONSTANT_ACCESS_TOKEN, dolphinAccessToken.accessToken))
 
@@ -369,10 +432,7 @@ internal class StompConnector(
             .onBackpressureDrop { dropped -> Timber.w("Dropped STOMP lifecycle event: $dropped") }
             .subscribe(
                 { stompMessage -> onReceiveMessageStomp(stompMessage) },
-                { error ->
-                    Timber.e(error, error.message)
-                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
-                })
+                { error -> reportTopicError(error) })
     }
 
     private fun onReceiveMessageStomp(stompMessage: StompMessage) {
@@ -422,10 +482,7 @@ internal class StompConnector(
             .onBackpressureDrop { dropped -> Timber.w("Dropped STOMP lifecycle event: $dropped") }
             .subscribe(
                 { stompMessage -> onReceiveAckStomp(stompMessage) },
-                { error ->
-                    Timber.e(error, error.message)
-                    EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
-                },
+                { error -> reportTopicError(error) },
             )
     }
 
@@ -473,6 +530,10 @@ internal class StompConnector(
             else -> chat?.state
         }
 
+        if (chat?.state == Chat.State.STREAMING && chat.type == Chat.Type.TEXT) {
+            chatPayload.transactionId?.let { streamingTextByTransaction[it] = chat.text.orEmpty() }
+        }
+
         EventBus.getDefault().post(ChatEvent(chat = chat, type = ChatEvent.Type.INCOMING, status = ChatEvent.Status.INCOMING))
         Timber.i("Incoming chat : ${chat.toString()}. messageType=${chatPayload.messageType}, state=${chat?.state}")
 
@@ -482,34 +543,172 @@ internal class StompConnector(
                 (chat?.sourceDocuments != null && chat.sourceDocuments!!.isNotEmpty())
         val transactionId = chatPayload.transactionId
         if (isStreamDone) {
-            transactionId?.let {
-                generativeStreamIdleDisposableByTransaction.remove(it)?.dispose()
-                fetchGenerativeChatId(it)
-            }
+            transactionId?.let { onGenerativeStreamDone(it) }
         } else if (
             dolphinCore.enableGenerativeRating &&
             transactionId != null &&
+            !generativeDoneTransactions.contains(transactionId) &&
             (chat?.state == Chat.State.STREAMING_FIRST || chat?.state == Chat.State.STREAMING)
         ) {
-            scheduleGenerativeStreamIdleFallback(transactionId)
+            startGenerativeTracking(transactionId)
+            val idleMs = if (chat?.state == Chat.State.STREAMING_FIRST) {
+                dolphinCore.generativeStreamIdleTimeoutMs * FIRST_CHUNK_IDLE_MULTIPLIER
+            } else {
+                dolphinCore.generativeStreamIdleTimeoutMs
+            }
+            scheduleGenerativeStreamIdleFallback(transactionId, idleMs)
         }
     }
 
-    private fun scheduleGenerativeStreamIdleFallback(transactionId: String) {
+    private fun scheduleGenerativeStreamIdleFallback(transactionId: String, idleMs: Long) {
         generativeStreamIdleDisposableByTransaction.remove(transactionId)?.dispose()
-        val disposable = Single.timer(dolphinCore.generativeStreamIdleTimeoutMs, TimeUnit.MILLISECONDS, Schedulers.io())
+        val disposable = Single.timer(idleMs, TimeUnit.MILLISECONDS, Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
-            .subscribe {
+            .subscribe { _ ->
                 generativeStreamIdleDisposableByTransaction.remove(transactionId)
                 Timber.d(
                     "Stream generative transactionId=$transactionId dianggap selesai " +
-                            "(idle ${dolphinCore.generativeStreamIdleTimeoutMs}ms tanpa chunk baru), " +
-                            "fetch generativeChatId sebagai fallback."
+                            "(idle ${idleMs}ms tanpa chunk baru)."
                 )
-                fetchGenerativeChatId(transactionId)
+                onGenerativeStreamDone(transactionId)
             }
         generativeStreamIdleDisposableByTransaction[transactionId] = disposable
         compositeDisposable.add(disposable)
+    }
+
+    /**
+     * `/webchat/generative/id` hanya mengisi `chat_id` SELAMA LLM masih generate (jendela beberapa detik),
+     * dan kosong lagi begitu jawaban selesai. Jadi id di-poll dari awal stream dan di-cache per transactionId;
+     * event rating baru dikirim setelah jawaban selesai ([onGenerativeStreamDone]).
+     */
+    private fun startGenerativeTracking(transactionId: String) {
+        if (generativeTrackingByTransaction.containsKey(transactionId)) return
+
+        val tracking = CompositeDisposable()
+        generativeTrackingByTransaction[transactionId] = tracking
+        compositeDisposable.add(tracking)
+
+        pollGenerativeId(transactionId, tracking, 0)
+        startGeneratingStatusPolling(transactionId, tracking)
+    }
+
+    private fun stopGenerativeTracking(transactionId: String) {
+        generativeStreamIdleDisposableByTransaction.remove(transactionId)?.dispose()
+        generativeTrackingByTransaction.remove(transactionId)?.let {
+            compositeDisposable.remove(it)
+            it.dispose()
+        }
+    }
+
+    private fun pollGenerativeId(transactionId: String, tracking: CompositeDisposable, attempt: Int) {
+        if (tracking.isDisposed || generativeChatIdByTransaction.containsKey(transactionId)) return
+        if (attempt >= GENERATIVE_ID_MAX_ATTEMPTS) {
+            Timber.w("pollGenerativeId: menyerah untuk transactionId=$transactionId setelah $attempt percobaan")
+            return
+        }
+
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        val scheduleNext = {
+            tracking.add(
+                Single.timer(GENERATIVE_POLL_INTERVAL_MS, TimeUnit.MILLISECONDS, Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe { _ -> pollGenerativeId(transactionId, tracking, attempt + 1) }
+            )
+        }
+
+        tracking.add(
+            dolphinLiveChatApi.getGenerativeChatId(
+                socialId = socialId,
+                sessionToken = sessionToken,
+                accessToken = dolphinAccessToken.accessToken.orEmpty(),
+            ).observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ chatId ->
+                    val claimedByAnother = generativeChatIdByTransaction.values.contains(chatId)
+                    if (chatId.isNotEmpty() && !claimedByAnother) {
+                        generativeChatIdByTransaction[transactionId] = chatId
+                        Timber.d("Generative chat_id ditangkap saat generate: transactionId=$transactionId -> $chatId (percobaan ke-${attempt + 1})")
+                    } else {
+                        scheduleNext()
+                    }
+                }, { error ->
+                    Timber.w(error, "pollGenerativeId gagal (percobaan ke-${attempt + 1}), coba lagi")
+                    scheduleNext()
+                })
+        )
+    }
+
+    private fun startGeneratingStatusPolling(transactionId: String, tracking: CompositeDisposable) {
+        // `ticketId` di endpoint generating/status = transactionId jawaban bot (BUKAN nomor tiket dari /ticketNumber).
+        pollGeneratingStatus(transactionId, tracking, 0, 0, null)
+    }
+
+    private fun pollGeneratingStatus(
+        transactionId: String,
+        tracking: CompositeDisposable,
+        attempt: Int,
+        errors: Int,
+        lastState: String?,
+    ) {
+        if (tracking.isDisposed) return
+        if (attempt >= GENERATING_STATUS_MAX_ATTEMPTS) {
+            Timber.w("pollGeneratingStatus: batas percobaan tercapai untuk transactionId=$transactionId")
+            return
+        }
+
+        val scheduleNext = { nextErrors: Int, state: String? ->
+            tracking.add(
+                Single.timer(GENERATIVE_POLL_INTERVAL_MS, TimeUnit.MILLISECONDS, Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe { _ ->
+                        pollGeneratingStatus(transactionId, tracking, attempt + 1, nextErrors, state)
+                    }
+            )
+        }
+
+        tracking.add(
+            dolphinLiveChatApi.getGeneratingStatus(transactionId, sessionToken, dolphinAccessToken.accessToken.orEmpty())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe({ response ->
+                    val state = response.status
+                    if (!state.equals(lastState, ignoreCase = true)) {
+                        EventBus.getDefault().post(GeneratingStatusEvent(transactionId, state))
+                    }
+
+                    if (state.equals("GENERATED", ignoreCase = true)) {
+                        onGenerativeStreamDone(transactionId)
+                    } else if (state.equals("CANCELLED", ignoreCase = true)) {
+                        onGenerativeStreamCancelled(transactionId, streamingTextByTransaction[transactionId])
+                    } else {
+                        scheduleNext(0, state)
+                    }
+                }, { error ->
+                    // 404 "Generating cache not found" = server belum/tidak punya status untuk transaksi ini, bukan error fatal.
+                    val notReadyYet = error is HttpException && error.code() == 404
+                    when {
+                        notReadyYet -> scheduleNext(errors, lastState)
+                        errors + 1 >= GENERATING_STATUS_MAX_ERRORS ->
+                            Timber.w(error, "pollGeneratingStatus gagal $GENERATING_STATUS_MAX_ERRORS kali berturut-turut, pakai idle fallback saja")
+                        else -> scheduleNext(errors + 1, lastState)
+                    }
+                })
+        )
+    }
+
+    /** Jawaban AI selesai: hentikan polling, lalu kirim event rating (id dari cache, atau fetch terakhir kalau belum ada). */
+    private fun onGenerativeStreamDone(transactionId: String) {
+        if (!dolphinCore.enableGenerativeRating) return
+        if (!generativeDoneTransactions.add(transactionId)) return
+
+        stopGenerativeTracking(transactionId)
+        streamingTextByTransaction.remove(transactionId)
+
+        val cachedId = generativeChatIdByTransaction[transactionId]
+        if (cachedId != null) {
+            Timber.d("Jawaban selesai, rating siap: transactionId=$transactionId -> $cachedId")
+            EventBus.getDefault().post(GenerativeRatingEvent(Status.SUCCESS, transactionId, cachedId))
+        } else {
+            fetchGenerativeChatId(transactionId)
+        }
     }
 
     private fun checkAndEmitHandover(agent: DolphinAgent, transactionId: String?) {
@@ -605,7 +804,7 @@ internal class StompConnector(
                     }
 
                     val alreadyClaimedByAnother = generativeChatIdByTransaction.values.contains(chatId)
-                    if (alreadyClaimedByAnother && retryCount < 5) {
+                    if (alreadyClaimedByAnother && retryCount < MAX_RETRIES) {
                         Timber.d("Generative chat_id $chatId masih diklaim transactionId lain, retry #${retryCount + 1}")
                         compositeDisposable.add(
                             Single.timer(1500, TimeUnit.MILLISECONDS, Schedulers.io())
@@ -881,34 +1080,49 @@ internal class StompConnector(
         )
     }
 
+    /**
+     * Hentikan jawaban AI yang sedang generate. Request-nya sama dengan web: butuh nomor tiket aktif (/ticketNumber),
+     * dan `stoppedMessage` = teks yang sudah tampil, atau `stoppedBeforeGenerate=true` kalau belum ada teks.
+     */
     fun cancelStreaming(transactionId: String) {
+        val socialId = "${dolphinProfile.phoneNumber}-${dolphinProfile.username}"
+        val partialText = streamingTextByTransaction[transactionId]
+
         val disposable = executeWithValidToken { accessToken ->
-            dolphinLiveChatApi.cancelGenerating(
-                transactionId = transactionId,
-                sessionId = sessionId,
-                sessionToken = sessionToken,
-                accessToken = dolphinAccessToken.accessToken ?: accessToken
-            ).observeOn(AndroidSchedulers.mainThread())
+            val token = dolphinAccessToken.accessToken ?: accessToken
+            dolphinLiveChatApi.getTicketNumber(sessionToken, token)
+                .flatMap { ticketNumber ->
+                    dolphinLiveChatApi.cancelGenerating(
+                        transactionId = transactionId,
+                        contactId = socialId,
+                        ticketNumber = ticketNumber,
+                        sessionToken = sessionToken,
+                        accessToken = token,
+                        stoppedMessage = partialText,
+                    )
+                }
+                .observeOn(AndroidSchedulers.mainThread())
         }
 
         compositeDisposable.add(
             disposable.subscribe(
-                {
-                    Timber.d("Streaming cancelled for transactionId: $transactionId")
-                    EventBus.getDefault().post(
-                        ChatEvent(
-                            chatId = transactionId,
-                            chat = Chat(id = transactionId, state = Chat.State.GENERATED),
-                            status = ChatEvent.Status.INCOMING,
-                            type = ChatEvent.Type.INCOMING
-                        )
-                    )
-                    fetchGenerativeChatId(transactionId)
+                { response ->
+                    Timber.d("Streaming cancelled for transactionId: $transactionId, response=${response.string()}")
+                    onGenerativeStreamCancelled(transactionId, partialText)
                 },
                 { error -> Timber.e(error, "Failed to cancel streaming for transactionId: $transactionId") },
             )
         )
     }
+
+    /** Jawaban dihentikan user: hentikan polling dan JANGAN kirim event rating (jawaban yang dihentikan tidak bisa di-rating). */
+    private fun onGenerativeStreamCancelled(transactionId: String, stoppedMessage: String?) {
+        if (!generativeDoneTransactions.add(transactionId)) return
+        stopGenerativeTracking(transactionId)
+        streamingTextByTransaction.remove(transactionId)
+        EventBus.getDefault().post(GenerationStoppedEvent(transactionId, stoppedMessage?.takeIf { it.isNotEmpty() }))
+    }
+
     private fun onSendFile(response: ResponseBody, chatPayload: ChatPayload) {
         val rawResponse = try {
             response.string()

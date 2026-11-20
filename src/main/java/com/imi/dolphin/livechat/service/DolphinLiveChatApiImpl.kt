@@ -20,6 +20,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
+import retrofit2.adapter.rxjava3.HttpException
 import org.json.JSONObject
 import java.io.File
 
@@ -37,10 +38,14 @@ internal class DolphinLiveChatApiImpl(
         private const val TOKEN = "token"
         private const val ACCESS_TOKEN = "access_token"
         private const val ACCOUNT_ID = "accountId"
+        private const val TICKET_STATUS_CLOSED = "Closed"
+        private const val CLOSED_TICKET_LOOKUP_COUNT = 20
     }
 
+    private val contactIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val apiService: DolphinApiService =
-        RetrofitClient(dolphinCore.channelUrl, dolphinCore.enableNetworkLogging).instance.create(DolphinApiService::class.java)
+        RetrofitClient(dolphinCore.channelUrl, dolphinCore.enableNetworkLogging, dolphinCore.networkLogger).instance.create(DolphinApiService::class.java)
 
     override fun getAccessToken(refreshToken: String?): Single<DolphinAccessToken> {
         val data = if (refreshToken != null) {
@@ -57,7 +62,27 @@ internal class DolphinLiveChatApiImpl(
         loadMoreHistory: Boolean, count: Int, chatHistoryParser: ChatHistoryParser
     ): Single<List<Chat?>> {
         val sTicketList = apiService.getConversation(token, accessToken, accountId, loadMoreHistory, count)
-        return convertSingleTicketListToSingleChatList(sTicketList, chatHistoryParser)
+        return Single.zip(sTicketList, getClosedTicketNumbers(token, accessToken, accountId)) { tickets, closed ->
+            // /webchat/conversation tetap mengembalikan pesan tiket yang sudah di-close (tanpa penanda di pesannya),
+            // jadi dibuang berdasarkan ticketStatus dari panel/history. Selama tiket belum di-close, chatnya tetap tampil.
+            tickets.filter { it == null || it.ticketNumber == null || it.ticketNumber !in closed }
+        }.let { convertSingleTicketListToSingleChatList(it, chatHistoryParser) }
+    }
+
+    private fun getClosedTicketNumbers(token: String, accessToken: String, accountId: String): Single<Set<String>> {
+        return apiService.getPanelHistory(token, accessToken, accountId, CLOSED_TICKET_LOOKUP_COUNT)
+            .map { response ->
+                response.items
+                    .filter { it.ticketStatus.equals(TICKET_STATUS_CLOSED, ignoreCase = true) }
+                    .map { it.ticketNumber }
+                    .toSet()
+            }
+            .onErrorResumeNext { error ->
+                // 401 dibiarkan supaya ikut di-retry bersama request conversation; error lain tidak boleh
+                // menyembunyikan chat aktif, jadi restore lanjut tanpa filter.
+                if (error is HttpException && error.code() == 401) Single.error(error)
+                else Single.just(emptySet())
+            }
     }
 
     private fun convertSingleTicketListToSingleChatList(
@@ -109,27 +134,34 @@ internal class DolphinLiveChatApiImpl(
     }
 
     override fun cancelGenerating(
-        transactionId: String, sessionId: String, sessionToken: String, accessToken: String
+        transactionId: String, contactId: String, ticketNumber: String,
+        sessionToken: String, accessToken: String, stoppedMessage: String?,
     ): Single<ResponseBody> {
-        val data = mapOf(
-            "transactionId" to transactionId,
-            "sessionId" to sessionId,
-            TOKEN to sessionToken,
-            ACCESS_TOKEN to accessToken,
+        val partial = stoppedMessage?.takeIf { it.isNotEmpty() }
+        return apiService.cancelGenerating(
+            ticketId = transactionId,
+            token = sessionToken,
+            accessToken = accessToken,
+            contactId = contactId,
+            ticketNumber = ticketNumber,
+            stoppedBeforeGenerate = if (partial == null) true else null,
+            stoppedMessage = partial,
         )
-        return apiService.cancelGenerating(data = data, auth = "$BEARER$accessToken")
     }
 
     override fun getGenerativeChatId(
         socialId: String, sessionToken: String, accessToken: String
     ): Single<String> {
-        return apiService.getContactIdBySocialId(
-            token = sessionToken,
-            accessToken = accessToken,
-            socialId = socialId,
-        ).map { responseBody ->
-            responseBody.string().trim().removeSurrounding("\"")
-        }.flatMap { contactId ->
+        val contactIdSource: Single<String> = contactIdCache[socialId]?.let { Single.just(it) }
+            ?: apiService.getContactIdBySocialId(
+                token = sessionToken,
+                accessToken = accessToken,
+                socialId = socialId,
+            ).map { responseBody ->
+                responseBody.string().trim().removeSurrounding("\"")
+            }.doOnSuccess { if (it.isNotEmpty()) contactIdCache[socialId] = it }
+
+        return contactIdSource.flatMap { contactId ->
             if (contactId.isEmpty()) {
                 Single.error(Exception("contactId kosong untuk socialId: $socialId"))
             } else {
@@ -191,6 +223,7 @@ internal class DolphinLiveChatApiImpl(
     }
 
     override fun clearContact(contactId: String, sessionToken: String, accessToken: String): Single<ResponseBody> {
+        contactIdCache.remove(contactId)
         return apiService.clearContact(sessionToken, accessToken, contactId)
     }
 

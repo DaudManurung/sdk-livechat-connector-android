@@ -19,6 +19,7 @@ data class DolphinCore(
     val maxUploadFileMb : Int? = null,
     val maxUploadMessage : String = "Ukuran file melebihi batas maksimum [max_filesize].",
     val enableNetworkLogging : Boolean = false,
+    val networkLogger : ((String) -> Unit)? = null,
 ) {
     val basicToken : String = AuthHelper.generateBasicToken(clientId, clientSecret)
 }

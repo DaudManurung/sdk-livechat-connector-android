@@ -40,11 +40,14 @@ internal interface DolphinLiveChatApi {
         accessToken: String
     ): Single<ResponseBody>
 
+    /** @param stoppedMessage teks jawaban yang sudah tampil; null/kosong = dihentikan sebelum ada teks. */
     fun cancelGenerating(
         transactionId: String,
-        sessionId: String,
+        contactId: String,
+        ticketNumber: String,
         sessionToken: String,
-        accessToken: String
+        accessToken: String,
+        stoppedMessage: String?,
     ): Single<ResponseBody>
 
     fun getGenerativeChatId(

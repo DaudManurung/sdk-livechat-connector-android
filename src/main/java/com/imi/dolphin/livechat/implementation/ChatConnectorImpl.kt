@@ -18,7 +18,7 @@ class ChatConnectorImpl(
     private var stompConnector: StompConnector = StompConnector(dolphinCore, dolphinProfile, context)
 
     override fun connect() {
-        stompConnector.connect()
+        stompConnector.connectFresh()
     }
 
     override fun dispose() {
