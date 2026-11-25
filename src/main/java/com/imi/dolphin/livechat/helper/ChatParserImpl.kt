@@ -15,14 +15,16 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
 
 
     override fun parseTextMessage(message: ChatPayload): Chat {
+        val split = ChatComponentParser.split(message.message)
         val chat = Chat(
             id = message.transactionId ?: System.currentTimeMillis().toString(),
             answer = message.outbound ?: false,
-            text = message.message,
+            text = split.text,
             type = Chat.Type.TEXT,
             createdAt = Date(),
             feedbackFormUrl = extractFeedbackFormUrl(message.message),
             sourceDocuments = parseSourceDocuments(message.sourceDocument),
+            components = split.components.takeIf { it.isNotEmpty() },
         )
         chat.dolphinAgent = convertMessageToAgent(message)
 

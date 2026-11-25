@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20231013") // org.json asli buat unit test JVM (android.jar cuma stub)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
 

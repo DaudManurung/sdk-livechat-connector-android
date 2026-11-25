@@ -230,6 +230,7 @@ Didapat dari `dolphinLiveChat.getConnector(profile, context)`.
 | `validateFile(file)` | Cek file valid atau tidak **tanpa** mengirim. Opsional, `sendFile` sudah validasi sendiri |
 | `sendReaction(quickReply)` | Kirim reaction 👍/👎 dari `QuickReply` |
 | `cancelStreaming(transactionId)` | Hentikan jawaban bot yang sedang streaming |
+| `sendConfirmation(action)` | Kirim pilihan komponen `confirmation` (`ConfirmationAction.ACCEPT` / `REJECT`). Bukan pesan chat; endpoint belum tersedia, saat ini belum melakukan apa-apa |
 
 ### Rating & favorite (jawaban AI)
 
@@ -265,8 +266,8 @@ Pakai `@Subscribe(threadMode = ThreadMode.MAIN)` kalau handler-nya menyentuh UI.
 
 | Event | Kapan muncul | Isi penting |
 |---|---|---|
-| `ConnectEvent` | Hasil `connect()` | `status` (`SUCCESS`/`FAILED`/`CLOSE`), `message` |
-| `ConnectRetryEvent` | SDK sedang menyambung ulang (connect awal gagal, atau koneksi putus setelah tersambung) | `attempt`, `maxAttempts`, `delayMs`, `afterConnected`, `reason` |
+| `ConnectEvent` | Hasil `connect()` | `status` (`SUCCESS`/`FAILED`/`CLOSE`), `message`, `failureReason`, `httpCode` |
+| `ConnectRetryEvent` | SDK sedang menyambung ulang (connect awal gagal, atau koneksi putus setelah tersambung) | `attempt`, `maxAttempts`, `delayMs`, `afterConnected`, `reason`, `failureReason`, `httpCode` |
 | `ChatEvent` | Pesan masuk / keluar / status pesan | `status`, `type`, `chat`, `errorMessage` |
 | `HandoverEvent` | Chat pindah bot ↔ agent | `toHumanAgent`, `agentName`, `agentAvatar` |
 | `QueueEvent` | Posisi antrian berubah | `queue` |
@@ -311,6 +312,7 @@ Event hasil request punya `status` (`SUCCESS` / `FAILED` / `CLOSE`). Selalu cek 
 | `buttonCarouselList` | Daftar kartu carousel |
 | `sourceDocuments` | Sumber dokumen jawaban AI |
 | `feedbackFormUrl` | URL form feedback |
+| `components` | Komponen interaktif (`radio`, `confirmation`, `menu`) yang dipisah dari `text`. Lihat [Komponen interaktif](#komponen-interaktif) |
 
 `state`:
 
@@ -387,6 +389,73 @@ Set `enableShowDocumentSource = true`. Sumber ada di `chat.sourceDocuments`.
 
 Quick reply datang di `chat.quickReplyList`. Kalau `quickReply.reactionType` adalah `LIKE` / `DISLIKE`, kirim pakai `sendReaction(quickReply)`. Selain itu, kirim `quickReply.value` lewat `sendMessage()`.
 
+### Komponen interaktif
+
+Bot bisa menyisipkan blok JSON `{"components":[...]}` di dalam teks (biasanya di akhir). SDK memisahkannya: `chat.text` hanya berisi teks bersih, sedangkan komponennya ada di `chat.components`. **Tampilannya diurus app**; SDK hanya memberi data.
+
+| `type` | Untuk | Field |
+|---|---|---|
+| `radio` | Pilih satu opsi berbentuk card | `position`, `selected`, `data[]`: `title`, `subtitle`, `description`, `payload` |
+| `confirmation` | Konfirmasi Terima / Tolak | `selected` (`accept`/`reject`), `data[]`: `title`, `action` (`accept`/`reject`) |
+| `menu` | Daftar fitur berbentuk pill | `data[]`: `title`, `icon` (URL gambar), `payload` (default = `title`) |
+| lainnya | | Jadi `ChatComponent.Unknown(type, raw)`: JSON tetap disembunyikan dari teks, tidak dirender |
+
+Contoh pesan dari bot:
+
+```
+Silakan pilih kartu:
+
+{"components":[{"type":"radio","position":"vertical","selected":null,"data":[
+  {"title":"Kartu Kredit Visa Platinum","subtitle":"•••• 1234","description":"Rp4.500.000,00 - Tokopedia","payload":"card:1234"}
+]}]}
+```
+
+Baca di app:
+
+```kotlin
+chat.components?.forEach { c ->
+    when (c) {
+        is ChatComponent.Radio   -> render(c.options)   // Option: title, subtitle, description, payload
+        is ChatComponent.Confirmation -> render(c.data) // ConfirmationItem: title, action (ACCEPT/REJECT)
+        is ChatComponent.Menu    -> render(c.items)     // MenuItem: title, payload, icon
+        is ChatComponent.Unknown -> Unit
+    }
+}
+```
+
+Saat user memilih, kirim **payload** ke bot dengan bubble yang menampilkan `title` (`radio` dan `menu`):
+
+```kotlin
+chatConnector.sendReaction(option.toQuickReply())   // Option / MenuItem sama-sama punya toQuickReply()
+```
+
+`confirmation` **berbeda**: klik tidak mengirim pesan chat (tidak ada bubble user). App memanggil:
+
+```kotlin
+chatConnector.sendConfirmation(item.action)   // ConfirmationAction.ACCEPT / REJECT
+```
+
+SDK akan hit endpoint konfirmasi dengan body `accept` / `reject` (selalu bahasa Inggris, apa pun teks tombolnya). **Endpoint belum tersedia**, jadi saat ini fungsi tersebut belum melakukan apa-apa dan tidak mengirim event error. UI sebaiknya mengunci kedua tombol (abu-abu) begitu salah satu diklik.
+
+```json
+{"components":[{"type":"confirmation","data":[
+  {"title":"Tolak","action":"reject"},
+  {"title":"Terima","action":"accept"}
+]}]}
+```
+
+Item dengan `action` selain `accept` / `reject`, atau tanpa `title`, dilewati.
+
+Catatan:
+
+- Teks yang berisi koma atau multi-baris **tidak cocok** memakai format `{replies:...}`; pakai komponen di atas.
+- Blok yang belum lengkap (jawaban masih streaming) disembunyikan dari teks, jadi JSON mentah tidak sempat tampil.
+- Blok yang bukan JSON valid dibiarkan apa adanya di teks.
+- Dipakai juga saat memuat riwayat (hanya pesan bot).
+- `selected` hanya terisi kalau backend mengirimnya. Status "sudah dipilih" di UI sample app bersifat lokal dan **tidak dipulihkan** saat riwayat dimuat ulang.
+- Pesan user berisi payload (mis. `card:1234`) tersimpan di server, jadi muncul apa adanya di riwayat.
+- Ikon `menu` harus URL `https://` yang bisa dijangkau device. PNG/WebP lebih aman daripada SVG.
+
 ### Handover ke agent
 
 `HandoverEvent.toHumanAgent == true` artinya chat sudah dipegang agent manusia (nama & avatar ada di event).
@@ -428,6 +497,37 @@ Semua retry di SDK dibatasi **3x**: connect awal, reconnect setelah koneksi putu
 - `dispose()` tidak memicu reconnect. Memanggil `connect()` memulai hitungan percobaan dari nol.
 - Pesan chat yang gagal terkirim (`MESSAGE_SEND_FAILED`) tidak di-retry otomatis.
 
+### Penyebab koneksi gagal
+
+`ConnectEvent` (status `FAILED`) dan `ConnectRetryEvent` membawa `failureReason` dan `httpCode` supaya app bisa memilih pesan untuk end user tanpa membaca teks error mentah. Teks aslinya tetap ada di `message` / `reason` untuk log.
+
+| `ConnectFailureReason` | Arti | Contoh pesan ke user |
+|---|---|---|
+| `NO_INTERNET` | Tidak ada jaringan / DNS gagal resolve host | "Periksa koneksi internet Anda" |
+| `SERVER_UNREACHABLE` | Host ada tapi tidak terjangkau: koneksi ditolak, timeout, soket putus (biasanya channel mati) | "Layanan sedang tidak dapat dijangkau" |
+| `SERVER_ERROR` | Server menjawab HTTP 5xx | "Sistem sedang dalam pemeliharaan" |
+| `UNAUTHORIZED` | HTTP 401 / 403 | "Sesi tidak valid" |
+| `UNKNOWN` | Tidak terklasifikasi | Tampilkan `message` |
+
+Klasifikasi memakai heuristik dari jenis exception (termasuk yang dibungkus lewat `cause`), jadi `NO_INTERNET` dan `SERVER_UNREACHABLE` bisa ambigu kalau device offline total. `failureReason` bernilai `null` pada `ConnectEvent` selain `FAILED`.
+
+```kotlin
+@Subscribe(threadMode = ThreadMode.MAIN)
+fun onConnect(e: ConnectEvent) {
+    if (e.status == ConnectEvent.Status.FAILED) {
+        val text = when (e.failureReason) {
+            ConnectFailureReason.NO_INTERNET -> "Tidak ada koneksi internet"
+            ConnectFailureReason.SERVER_UNREACHABLE -> "Layanan tidak dapat dijangkau"
+            ConnectFailureReason.SERVER_ERROR -> "Sistem sedang dalam pemeliharaan"
+            ConnectFailureReason.UNAUTHORIZED -> "Sesi tidak valid"
+            else -> "Gagal connect: ${e.message}"
+        }
+    }
+}
+```
+
+### Ringkasan penggunaan
+
 - `DolphinLiveChatFactory.create()` + `init()` → sekali, saat startup
 - `getConnector()` → sekali per layar chat
 - `EventBus.register` → `onCreate`/`onStart`, `unregister` → `onDestroy`/`onStop`
@@ -457,6 +557,10 @@ cd imi-dolphin-livechat-kotlin
 ```
 
 Output: `build/outputs/aar/dolphin-livechat-release-<yyMMdd-HHmm>.aar`
+
+> Cap waktu di nama file diambil saat konfigurasi Gradle. Kalau configuration cache aktif, cap bisa basi dan menimpa file lama. Build dengan `./gradlew assembleRelease --no-configuration-cache`, lalu cek waktu modifikasi AAR-nya.
+
+Unit test: `./gradlew testDebugUnitTest`
 
 Bug / pertanyaan (khusus developer 3Dolphins): [GitLab Issues](https://jupiter.3dolphinsocial.com/3dolphins/dolphin-sdk/imi-dolphin-livechat-kotlin/issues)
 

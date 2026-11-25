@@ -15,6 +15,8 @@ data class Chat(
     var quickReplyList: List<QuickReply>? = null,
     var feedbackFormUrl: String? = null,
     var sourceDocuments: List<ChatSourceDocument>? = null,
+    /** Komponen interaktif (radio, dst.) yang dipisah dari [text]. Null/kosong kalau gak ada. */
+    var components: List<ChatComponent>? = null,
 ) : Comparable<Chat> {
 
     enum class State {

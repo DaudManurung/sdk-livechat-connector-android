@@ -9,7 +9,9 @@ package com.imi.dolphin.livechat.model.event
  * @param delayMs jeda sebelum percobaan ini dijalankan
  * @param afterConnected true kalau koneksi sebelumnya sudah pernah berhasil lalu putus (reconnect),
  *                       false kalau ini retry dari connect pertama yang gagal
- * @param reason penyebab kegagalan sebelumnya (bisa null)
+ * @param reason penyebab kegagalan sebelumnya, teks mentah (bisa null)
+ * @param failureReason kategori penyebab kegagalan sebelumnya
+ * @param httpCode kode HTTP kalau kegagalan berasal dari respons server
  */
 data class ConnectRetryEvent(
     val attempt: Int,
@@ -17,4 +19,6 @@ data class ConnectRetryEvent(
     val delayMs: Long,
     val afterConnected: Boolean,
     val reason: String? = null,
+    val failureReason: ConnectFailureReason? = null,
+    val httpCode: Int? = null,
 )

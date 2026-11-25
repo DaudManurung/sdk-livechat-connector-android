@@ -3,6 +3,7 @@ package com.imi.dolphin.livechat.implementation
 import android.content.Context
 import com.imi.dolphin.livechat.contract.ChatConnector
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.ConfirmationAction
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 import com.imi.dolphin.livechat.model.GenerativeRatingType
@@ -39,6 +40,10 @@ class ChatConnectorImpl(
 
     override fun sendReaction(quickReply: QuickReply) {
         stompConnector.sendReaction(quickReply)
+    }
+
+    override fun sendConfirmation(action: ConfirmationAction) {
+        stompConnector.sendConfirmation(action)
     }
 
     override fun cancelStreaming(transactionId: String) {

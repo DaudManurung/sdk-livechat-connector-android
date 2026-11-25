@@ -62,15 +62,17 @@ internal class ChatHistoryParserImpl(dolphinCore: DolphinCore, dolphinAccessToke
         val cal = Calendar.getInstance()
         cal.timeInMillis = ticket.createdDate
         val displayText = reactionEmojiFromRawMessage(ticket.message) ?: ticket.message
+        val split = if (ticket.answer) ChatComponentParser.split(displayText) else null
 
         return Chat(
             id = ticket.transactionId?.takeIf { it.isNotEmpty() } ?: ticket.id, // transactionId bisa "" (balasan dialog), jangan jadi id kosong
             answer = ticket.answer,
-            text = displayText,
+            text = split?.text ?: displayText,
             type = Chat.Type.TEXT,
             createdAt = cal.time,
             feedbackFormUrl = extractFeedbackFormUrl(ticket.message),
             sourceDocuments = parseSourceDocuments(ticket.sourceDocument),
+            components = split?.components?.takeIf { it.isNotEmpty() },
         )
     }
 

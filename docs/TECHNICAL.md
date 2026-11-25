@@ -125,6 +125,7 @@ Semua fungsi ada di `ChatConnector`, kecuali yang disebut lain. Semuanya asinkro
 |---|---|---|
 | `sendMessage(message: String)` | `ChatEvent` (lihat [6.2](#62-urutan-event-pesan)) | Kirim teks |
 | `sendReaction(quickReply: QuickReply)` | `ChatEvent` | Kirim `quickReply.value` ke bot. Bubble keluar menampilkan `label`, atau emoji 👍/👎 kalau reaksi like/dislike |
+| `sendConfirmation(action: ConfirmationAction)` | Tidak ada | Pilihan komponen `confirmation`: hit endpoint konfirmasi dengan body `accept` / `reject` (bukan pesan chat, tanpa bubble user). **Endpoint belum tersedia: fungsi ini sengaja kosong** dan tidak mengirim event error |
 | `validateFile(file: File): FileValidationResult` | return langsung | Cek file tanpa mengirim |
 | `sendFile(file: File, type: Chat.Type)` | `ChatEvent`, `FileValidationEvent` kalau ditolak | `type`: `IMAGE`, `DOCUMENT`, `AUDIO`, `VIDEO`. Validasi dilakukan sendiri, upload via REST, lalu dikirim via STOMP |
 
@@ -250,6 +251,7 @@ Indikator "AI sedang berpikir" bisa memakai `GeneratingStatusEvent` (`QUEUEING` 
 - `Chat.type == QUICK_REPLY`: render `chat.quickReplyList`. Saat diklik panggil `sendReaction(quickReply)` (mengirim `value`, menampilkan `label`).
 - `QuickReply.reactionType == LIKE/DISLIKE`: tombol survey like/dislike dari bot. Jangan dirender sebagai chip, tapi sebagai 👍/👎 yang memanggil `sendReaction(quickReply)`.
 - `Chat.type == BUTTON_CAROUSEL`: render `chat.buttonCarouselList`. Tiap `ButtonAction.type` menentukan aksi (lihat 7.3). Tipe `QUICK_REPLY` berarti kirim `value` sebagai pesan dengan `sendMessage(value)`.
+- Format `{replies:...}` memecah teks per koma dan regex deteksinya tidak menangkap teks multi-baris. Untuk teks yang berisi koma atau beberapa baris, pakai komponen (5.10).
 
 ### 5.8 Menangani koneksi putus
 
@@ -264,7 +266,7 @@ fun onRetry(e: ConnectRetryEvent) {
 fun onConnect(e: ConnectEvent) {
     when (e.status) {
         SUCCESS -> { /* aktifkan input; pesan yang terlewat dimuat ulang kalau enableChatHistory */ }
-        FAILED  -> { /* semua percobaan habis; e.message berisi alasan */ }
+        FAILED  -> { /* semua percobaan habis; e.failureReason = kategori (NO_INTERNET, SERVER_UNREACHABLE, SERVER_ERROR, UNAUTHORIZED, UNKNOWN), e.httpCode kalau dari respons HTTP, e.message = teks mentah */ }
         CLOSE   -> { /* kembali ke layar awal; user bisa connect() lagi */ }
     }
 }
@@ -274,6 +276,33 @@ fun onConnect(e: ConnectEvent) {
 
 - `HandoverEvent(toHumanAgent = true, agentName, agentAvatar)` dikirim **sekali** saat transisi bot → agent (dan `toHumanAgent = false` saat kembali ke bot). Kalau UI dibuka setelahnya, cek `isHandedOverToAgent()`.
 - `enableChatQueue = true` → `QueueEvent(queue)` dikirim **sekali** saat connect (bukan update live).
+
+### 5.10 Komponen interaktif (radio, confirmation, menu)
+
+Bot menyisipkan `{"components":[...]}` di dalam teks. SDK memisahkannya di `ChatParserImpl.parseTextMessage` (dan `ChatHistoryParserImpl` untuk riwayat), jadi app menerima `chat.text` bersih dan `chat.components`.
+
+```kotlin
+chat.components?.forEach { c ->
+    when (c) {
+        is ChatComponent.Radio   -> c.options   // title, subtitle, description, payload
+        is ChatComponent.Confirmation -> c.data // title, action (ACCEPT / REJECT)
+        is ChatComponent.Menu    -> c.items     // title, payload, icon
+        is ChatComponent.Unknown -> Unit        // type belum dikenal; JSON sudah dibuang dari teks
+    }
+}
+```
+
+Saat user memilih `radio` / `menu`, kirim payload dengan label sebagai bubble:
+
+```kotlin
+chatConnector.sendReaction(option.toQuickReply())   // QuickReply(label = title, value = payload)
+```
+
+`confirmation` tidak lewat chat: panggil `chatConnector.sendConfirmation(item.action)`. Body ke endpoint adalah `ConfirmationAction.value` (`accept` / `reject`, selalu bahasa Inggris). Saat ini fungsi tersebut kosong karena endpoint belum ada; app tidak perlu menampilkan error. Kunci kedua tombol (abu-abu) di UI begitu salah satu diklik.
+
+Alur dialog yang disarankan di backend: dialog A mengirim teks + komponen; dialog B ditrigger oleh pola payload (mis. `card:*`) dan membalas dengan teks + komponen berikutnya (mis. `confirmation` Terima/Tolak). Jangan menggabungkan semua langkah di satu respons kalau datanya tergantung pilihan user.
+
+Format JSON dan contoh lengkap ada di README bagian **Komponen interaktif**.
 
 ---
 
@@ -285,8 +314,8 @@ Semua event dikirim lewat EventBus. Daftarkan dengan `EventBus.getDefault().regi
 
 | Event | Dikirim oleh | Field |
 |---|---|---|
-| `ConnectEvent` | `connect()` dan perubahan koneksi | `status` (`SUCCESS`/`FAILED`/`CLOSE`), `message` |
-| `ConnectRetryEvent` | Retry/reconnect | `attempt`, `maxAttempts`, `delayMs`, `afterConnected`, `reason` |
+| `ConnectEvent` | `connect()` dan perubahan koneksi | `status` (`SUCCESS`/`FAILED`/`CLOSE`), `message`, `failureReason`, `httpCode` |
+| `ConnectRetryEvent` | Retry/reconnect | `attempt`, `maxAttempts`, `delayMs`, `afterConnected`, `reason`, `failureReason`, `httpCode` |
 | `ChatEvent` | Pesan masuk/keluar, status pesan | `chatId`, `chat`, `status`, `type`, `errorMessage` |
 | `ChatHistoryEvent` | Restore saat connect, `getTicketHistory` | `status`, `chatList`, `message` |
 | `HistoryListEvent` | `getHistoryList` | `status`, `items`, `hasMore`, `message` |
@@ -348,6 +377,7 @@ Balasan bot / agent:
 | `buttonCarouselList` | `List<ButtonCarousel>?` | Untuk `BUTTON_CAROUSEL` |
 | `feedbackFormUrl` | `String?` | URL form feedback yang ditemukan di teks (mengandung `view=widget`) |
 | `sourceDocuments` | `List<ChatSourceDocument>?` | Sumber dokumen jawaban AI (butuh `enableShowDocumentSource`) |
+| `components` | `List<ChatComponent>?` | Komponen interaktif yang dipisah dari `text` (7.6). `null` kalau tidak ada |
 
 ### 7.2 `Chat.State`
 
@@ -397,6 +427,19 @@ Balasan bot / agent:
 | `EXTENSION_NOT_ACCEPTED` | Ekstensi tidak ada di `acceptFile` (format `"jpg,png,pdf"`, titik di depan boleh) |
 | `EXCEEDS_MAX_SIZE` | Melebihi `maxUploadFileMb` (1 MB = 1.000.000 byte). Pesan memakai `maxUploadMessage` |
 
+### 7.6 `ChatComponent`, `ConnectFailureReason`
+
+| Model | Field |
+|---|---|
+| `ChatComponent.Radio` | `position`, `selected`, `options: List<Option>`; `Option(title, subtitle, description, payload)` |
+| `ChatComponent.Confirmation` | `selected: ConfirmationAction?`, `data: List<ConfirmationItem>`; `ConfirmationItem(title, action)` |
+| `ConfirmationAction` | `ACCEPT("accept")`, `REJECT("reject")`; `value` = nilai yang dikirim ke endpoint |
+| `ChatComponent.Menu` | `items: List<MenuItem>`; `MenuItem(title, payload, icon)` |
+| `ChatComponent.Unknown` | `type`, `raw` (JSON komponen apa adanya) |
+| `ConnectFailureReason` | `NO_INTERNET`, `SERVER_UNREACHABLE`, `SERVER_ERROR`, `UNAUTHORIZED`, `UNKNOWN` |
+
+`Option` dan `MenuItem` punya `toQuickReply()` untuk dipakai dengan `sendReaction`. `ConfirmationItem` tidak punya, karena tidak dikirim sebagai pesan chat.
+
 ---
 
 ## 8. Perilaku penting
@@ -431,6 +474,31 @@ Restore memakai daftar tiket untuk mencari yang berstatus bukan `Closed`. Endpoi
 - `DolphinCore.enableNetworkLogging = true`: log request/response HTTP (level `BODY`; header `Authorization`, `Cookie`, `Set-Cookie` di-redact, tetapi **token di body/query tetap terlihat**). Tag Logcat: `okhttp.OkHttpClient`.
 - `DolphinCore.networkLogger: ((String) -> Unit)?`: kalau diisi, baris log HTTP dikirim ke callback itu (bukan ke Logcat).
 - Log SDK lain memakai Timber (`Timber.DebugTree` ditanam saat `DolphinLiveChatImpl` dibuat). **Debug saja**, jangan diaktifkan di release.
+
+### 8.7 Pemisahan komponen dari teks
+
+`ChatComponentParser.split(raw)`:
+
+- Mencari `{"components":` di teks, lalu menelusuri kurung kurawal sampai seimbang. Penelusuran memperhatikan string dan escape, jadi `{` / `}` di dalam nilai JSON tidak merusak batas blok. Bukan regex.
+- Blok lengkap → di-parse jadi `ChatComponent`, lalu dibuang dari teks (hasil di-`trim`).
+- Blok **belum ketutup** (jawaban masih streaming) → bagian dari `{` ke belakang dibuang dari teks, komponen kosong. Teks sebelum `{` tetap tampil.
+- JSON tidak valid → teks dibiarkan apa adanya.
+- Item tanpa `title` atau `payload` dilewati (`menu`: `payload` default ke `title`, `title` tetap wajib).
+- Pada riwayat, hanya pesan bot (`answer = true`) yang di-split.
+
+### 8.8 Klasifikasi penyebab koneksi gagal
+
+`ConnectFailureClassifier.classify(error)` menelusuri rantai `cause` (OkHttp membungkus error WebSocket sebagai `Exception(t)`):
+
+| Exception / kondisi | `ConnectFailureReason` |
+|---|---|
+| `UnknownHostException` | `NO_INTERNET` |
+| `ConnectException`, `SocketTimeoutException`, `NoRouteToHostException`, `SocketException` | `SERVER_UNREACHABLE` |
+| `HttpException` 401 / 403 | `UNAUTHORIZED` |
+| `HttpException` 5xx | `SERVER_ERROR` |
+| Pesan `Expected HTTP 101 response but was 'NNN ...'` (WebSocket upgrade ditolak) | Dipetakan dari NNN seperti di atas, `httpCode` terisi |
+| Heartbeat gagal, koneksi ditutup | `SERVER_UNREACHABLE` |
+| Lainnya | `UNKNOWN` |
 
 ---
 
@@ -471,6 +539,9 @@ Semua REST memakai `channelUrl` sebagai base URL. Berguna untuk debugging dan ko
 | `GenerativeRatingEvent(FAILED, "chat_id kosong")` | ID tidak tertangkap selama generate, atau balasan bukan LLM | Tidak perlu ditangani untuk dialog/FAQ. Untuk LLM, cek `adb logcat` |
 | `NewChatEvent(SUCCESS)` tapi chat lama muncul lagi | Server tidak menutup tiket (mis. `clear/contact` balas `Resource not found`, `close` menutup tiket lain). Terjadi pada contact dengan data tidak konsisten di server | Cek respons `clear/contact` dan `close` di log, lalu eskalasi ke backend |
 | Pesan bot dari riwayat saling menimpa di UI | UI memakai `Chat.id` sebagai kunci tetapi ada `id` kosong | SDK sudah fallback ke `ticket.id`. Pastikan SDK versi terbaru |
+| JSON `{"components":...}` tampil mentah di bubble | App memakai AAR lama (tanpa `ChatComponent`), atau JSON-nya tidak valid | Pakai SDK terbaru. Cek format di README; JSON invalid sengaja dibiarkan di teks |
+| Komponen tampil tapi kepotong di bubble | Container komponen `match_parent` di dalam bubble `wrap_content` (lebar tidak ikut dihitung) | Set container `wrap_content` dan beri lebar/min-width pada child |
+| Baris baru dari bot nyatu jadi satu paragraf | Markdown menganggap newline tunggal sebagai spasi | Pasang `SoftBreakAddsNewLinePlugin` (Markwon), atau backend memberi dua spasi di akhir baris |
 | Tidak ada log HTTP di Logcat | Tag yang dicari salah | Pakai tag `okhttp.OkHttpClient` dan set `enableNetworkLogging = true` |
 
 Melihat log:
@@ -492,4 +563,9 @@ adb logcat -c && adb logcat -s okhttp.OkHttpClient DolphinSDK StompConnector
 - `NewChatEvent(SUCCESS)` tidak menjamin tiket tertutup di server (kegagalan `clear/contact` dianggap non-fatal).
 - Jalur cancel dengan `stoppedMessage` (stop di tengah streaming) belum diuji langsung terhadap server.
 - Model `FavoriteChat` ada tetapi belum dipakai: daftar favorite belum punya endpoint.
+- Komponen: memilih opsi lewat `sendReaction` selalu menampilkan bubble user (title). Belum ada API kirim payload tanpa bubble.
+- Komponen: pesan user berisi payload tersimpan di server dan tampil mentah di riwayat; status "sudah dipilih" tidak dipulihkan dari riwayat.
+- Komponen: type `radio` / `confirmation` / `menu` saja. Type lain jadi `Unknown`.
+- `sendConfirmation` belum melakukan apa-apa karena endpoint konfirmasi belum ada. Status "sudah dipilih" hanya di UI (lokal).
+- `ConnectFailureReason` memakai heuristik exception; `NO_INTERNET` vs `SERVER_UNREACHABLE` bisa ambigu. Kasus `SERVER_UNREACHABLE` dan `SERVER_ERROR` baru dicakup unit test, belum diuji langsung terhadap server mati.
 - Perilaku di atas diverifikasi terhadap environment Apollo; environment lain bisa berbeda (mis. endpoint rating di beta mengembalikan `result: null`).

@@ -1,6 +1,7 @@
 package com.imi.dolphin.livechat.contract
 
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.ConfirmationAction
 import com.imi.dolphin.livechat.model.FileValidationResult
 import com.imi.dolphin.livechat.model.GenerativeRatingType
 import com.imi.dolphin.livechat.model.QuickReply
@@ -14,6 +15,12 @@ interface ChatConnector {
     fun validateFile(file : File) : FileValidationResult
     fun sendMessage(message : String);
     fun sendReaction(quickReply: QuickReply);
+    /**
+     * Kirim pilihan komponen `confirmation` (Terima/Tolak) ke endpoint konfirmasi dengan body
+     * [ConfirmationAction.value] (`accept` / `reject`). Bukan pesan chat: tidak ada bubble user.
+     * Endpoint belum tersedia, jadi saat ini belum melakukan apa-apa.
+     */
+    fun sendConfirmation(action: ConfirmationAction)
     fun cancelStreaming(transactionId : String);
     fun setTriggerMenu(menu : String, showTriggerMenu : Boolean = true);
     fun isHandedOverToAgent() : Boolean

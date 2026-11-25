@@ -17,8 +17,11 @@ import com.imi.dolphin.livechat.helper.CryptoHelper
 import com.imi.dolphin.livechat.helper.CryptoHelper.logThis
 import com.imi.dolphin.livechat.helper.DolphinLiveChatHelper
 import com.imi.dolphin.livechat.helper.DolphinMessageChiper
+import com.imi.dolphin.livechat.helper.ConnectFailure
+import com.imi.dolphin.livechat.helper.ConnectFailureClassifier
 import com.imi.dolphin.livechat.helper.TimberHelper
 import com.imi.dolphin.livechat.model.Chat
+import com.imi.dolphin.livechat.model.ConfirmationAction
 import com.imi.dolphin.livechat.model.ChatPayload
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.DolphinAgent
@@ -28,6 +31,7 @@ import com.imi.dolphin.livechat.model.GenerativeRatingType
 import com.imi.dolphin.livechat.model.HistoryItem
 import com.imi.dolphin.livechat.model.QuickReply
 import com.imi.dolphin.livechat.model.event.ChatEvent
+import com.imi.dolphin.livechat.model.event.ConnectFailureReason
 import com.imi.dolphin.livechat.model.event.ChatHistoryEvent
 import com.imi.dolphin.livechat.model.event.ConnectEvent
 import com.imi.dolphin.livechat.model.event.ConnectRetryEvent
@@ -164,7 +168,7 @@ internal class StompConnector(
      * Maksimal [MAX_RETRIES] kali dengan jeda 1s, 2s, 4s.
      * @return true kalau retry dijadwalkan (event gagal ditahan), false kalau percobaan sudah habis.
      */
-    private fun scheduleConnectRetry(reason: String?): Boolean {
+    private fun scheduleConnectRetry(reason: String?, failure: ConnectFailure): Boolean {
         if (connectRetryAttempts >= MAX_RETRIES) return false
         if (retryDisposable?.isDisposed == false) return true
 
@@ -172,7 +176,9 @@ internal class StompConnector(
         val delayMs = RETRY_BASE_DELAY_MS shl (connectRetryAttempts - 1)
         Timber.w("STOMP connect gagal ($reason), retry $connectRetryAttempts/$MAX_RETRIES dalam ${delayMs}ms")
         EventBus.getDefault().post(
-            ConnectRetryEvent(connectRetryAttempts, MAX_RETRIES, delayMs, hasConnectedOnce, reason)
+            ConnectRetryEvent(
+                connectRetryAttempts, MAX_RETRIES, delayMs, hasConnectedOnce, reason, failure.reason, failure.httpCode
+            )
         )
 
         retryDisposable = Completable.timer(delayMs, TimeUnit.MILLISECONDS)
@@ -182,6 +188,12 @@ internal class StompConnector(
                 connect()
             }
         return true
+    }
+
+    private fun postFailed(message: String?, failure: ConnectFailure) {
+        EventBus.getDefault().post(
+            ConnectEvent(withRetryInfo(message), ConnectEvent.Status.FAILED, failure.reason, failure.httpCode)
+        )
     }
 
     private fun withRetryInfo(message: String?): String? =
@@ -296,8 +308,9 @@ internal class StompConnector(
                     refreshAccessToken()
                 }, { error ->
                     Timber.logThis().e(error)
-                    if (scheduleConnectRetry(error.message)) return@subscribe
-                    EventBus.getDefault().post(ConnectEvent(withRetryInfo(error.message), ConnectEvent.Status.FAILED))
+                    val failure = ConnectFailureClassifier.classify(error)
+                    if (scheduleConnectRetry(error.message, failure)) return@subscribe
+                    postFailed(error.message, failure)
                 })
         )
     }
@@ -312,8 +325,9 @@ internal class StompConnector(
                     connect()
                 }, { error ->
                     Timber.logThis().e(error)
-                    if (scheduleConnectRetry(error.message)) return@subscribe
-                    EventBus.getDefault().post(ConnectEvent(withRetryInfo(error.message), ConnectEvent.Status.FAILED))
+                    val failure = ConnectFailureClassifier.classify(error)
+                    if (scheduleConnectRetry(error.message, failure)) return@subscribe
+                    postFailed(error.message, failure)
                 })
         )
     }
@@ -340,23 +354,26 @@ internal class StompConnector(
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.SUCCESS))
             }
             LifecycleEvent.Type.ERROR -> {
-                val message = "STOMP connection error : ${lifecycleEvent.message}"
+                val detail = lifecycleEvent.message ?: lifecycleEvent.exception?.message
+                val message = "STOMP connection error : $detail"
                 Timber.logThis().e(message)
-                if (scheduleConnectRetry(lifecycleEvent.message)) return
-                EventBus.getDefault().post(ConnectEvent(withRetryInfo(message), ConnectEvent.Status.FAILED))
+                val failure = ConnectFailureClassifier.classify(lifecycleEvent.exception, ConnectFailureReason.SERVER_UNREACHABLE)
+                if (scheduleConnectRetry(detail, failure)) return
+                postFailed(message, failure)
             }
             LifecycleEvent.Type.CLOSED -> {
                 if (retryDisposable != null) return
                 // dispose() oleh app membuang subscription lifecycle lebih dulu, jadi CLOSED di sini = koneksi putus (bukan atas kemauan app).
-                if (scheduleConnectRetry("koneksi ditutup")) return
+                if (scheduleConnectRetry("koneksi ditutup", ConnectFailure(ConnectFailureReason.SERVER_UNREACHABLE))) return
                 Timber.logThis().i("STOMP connection closed.")
                 EventBus.getDefault().post(ConnectEvent(status = ConnectEvent.Status.CLOSE))
             }
             LifecycleEvent.Type.FAILED_SERVER_HEARTBEAT -> {
                 val message = "STOMP failed server heartbeat..."
                 Timber.logThis().i(message)
-                if (scheduleConnectRetry(message)) return
-                EventBus.getDefault().post(ConnectEvent(withRetryInfo(message), ConnectEvent.Status.FAILED))
+                val failure = ConnectFailure(ConnectFailureReason.SERVER_UNREACHABLE)
+                if (scheduleConnectRetry(message, failure)) return
+                postFailed(message, failure)
             }
             else -> return
         }
@@ -422,7 +439,8 @@ internal class StompConnector(
     private fun reportTopicError(error: Throwable) {
         Timber.e(error, error.message)
         if (::stompClient.isInitialized && !stompClient.isConnected) return
-        EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED))
+        val failure = ConnectFailureClassifier.classify(error)
+        EventBus.getDefault().post(ConnectEvent(error.message, ConnectEvent.Status.FAILED, failure.reason, failure.httpCode))
     }
 
     private fun subscribeToMessageStomp(): Disposable {
@@ -779,6 +797,14 @@ internal class StompConnector(
     fun sendReaction(quickReply: QuickReply) {
         val displayText = chatHistoryParser.reactionEmoji(quickReply.reactionType) ?: quickReply.label
         sendChat(buildChatPayload(quickReply.value, false, displayText))
+    }
+
+    /**
+     * Konfirmasi Terima/Tolak. Target: hit endpoint konfirmasi dengan body [ConfirmationAction.value].
+     * Endpoint belum tersedia, jadi sengaja kosong (tanpa error ke app/user). Isi di sini begitu API-nya ada.
+     */
+    fun sendConfirmation(action: ConfirmationAction) {
+        // TODO(api): panggil endpoint konfirmasi dengan body { action.value }.
     }
 
 
