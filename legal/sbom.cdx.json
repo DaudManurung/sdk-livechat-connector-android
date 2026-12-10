@@ -1,0 +1,383 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-10T09:36:21Z",
+    "component": {
+      "type": "library",
+      "name": "dolphin-livechat-single",
+      "description": "Dolphin LiveChat SDK, AAR tunggal"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "group": "com.squareup.okhttp3",
+      "name": "okhttp",
+      "version": "4.12.0",
+      "purl": "pkg:maven/com.squareup.okhttp3/okhttp@4.12.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://square.github.io/okhttp/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.okhttp3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.squareup.okhttp3",
+      "name": "logging-interceptor",
+      "version": "4.12.0",
+      "purl": "pkg:maven/com.squareup.okhttp3/logging-interceptor@4.12.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://square.github.io/okhttp/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.okhttp3"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.squareup.okio",
+      "name": "okio-jvm",
+      "version": "3.6.0",
+      "purl": "pkg:maven/com.squareup.okio/okio-jvm@3.6.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/square/okio/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.okio"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.squareup.retrofit2",
+      "name": "retrofit",
+      "version": "2.11.0",
+      "purl": "pkg:maven/com.squareup.retrofit2/retrofit@2.11.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/square/retrofit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.retrofit2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.squareup.retrofit2",
+      "name": "converter-gson",
+      "version": "2.11.0",
+      "purl": "pkg:maven/com.squareup.retrofit2/converter-gson@2.11.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/square/retrofit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.retrofit2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.squareup.retrofit2",
+      "name": "adapter-rxjava3",
+      "version": "2.9.0",
+      "purl": "pkg:maven/com.squareup.retrofit2/adapter-rxjava3@2.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/square/retrofit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.retrofit2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.google.code.gson",
+      "name": "gson",
+      "version": "2.10.1",
+      "purl": "pkg:maven/com.google.code.gson/gson@2.10.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.gson"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "io.reactivex.rxjava3",
+      "name": "rxjava",
+      "version": "3.1.10",
+      "purl": "pkg:maven/io.reactivex.rxjava3/rxjava@3.1.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/ReactiveX/RxJava"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.rx"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "io.reactivex.rxjava3",
+      "name": "rxandroid",
+      "version": "3.0.2",
+      "purl": "pkg:maven/io.reactivex.rxjava3/rxandroid@3.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/ReactiveX/RxAndroid"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.rx"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "org.reactivestreams",
+      "name": "reactive-streams",
+      "version": "1.0.4",
+      "purl": "pkg:maven/org.reactivestreams/reactive-streams@1.0.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT-0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "http://www.reactive-streams.org/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.reactivestreams"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "org.greenrobot",
+      "name": "eventbus",
+      "version": "3.3.1",
+      "purl": "pkg:maven/org.greenrobot/eventbus@3.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://greenrobot.org/eventbus/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.eventbus"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "org.greenrobot",
+      "name": "eventbus-java",
+      "version": "3.3.1",
+      "purl": "pkg:maven/org.greenrobot/eventbus-java@3.3.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://greenrobot.org/eventbus/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.eventbus"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "com.jakewharton.timber",
+      "name": "timber",
+      "version": "5.0.1",
+      "purl": "pkg:maven/com.jakewharton.timber/timber@5.0.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://github.com/JakeWharton/timber"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.timber"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "group": "NaikSoftware",
+      "name": "StompProtocolAndroid",
+      "version": "3dolphins-modified",
+      "purl": "pkg:github/NaikSoftware/StompProtocolAndroid",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/NaikSoftware/StompProtocolAndroid"
+        }
+      ],
+      "properties": [
+        {
+          "name": "dolphin:relocated-to",
+          "value": "com.imi.dolphin.livechat.shaded.stomp"
+        },
+        {
+          "name": "dolphin:modified",
+          "value": "true; source disalin dan diubah untuk 3Dolphins"
+        }
+      ]
+    }
+  ]
+}
