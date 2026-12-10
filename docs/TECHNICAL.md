@@ -330,6 +330,8 @@ Semua event dikirim lewat EventBus. Daftarkan dengan `EventBus.getDefault().regi
 | `FavoriteToggleEvent` | `toggleFavoriteChat` | `status`, `generativeChatId`, `isFavorite`, `message` |
 | `FileValidationEvent` | `sendFile` menolak file | `reason`, `message`, `fileName` |
 
+Contoh isi tiap event beserta cara handle-nya ada di [EVENT_SAMPLES.md](EVENT_SAMPLES.md).
+
 ### 6.2 Urutan event pesan
 
 Kirim teks (`sendMessage` / `sendReaction`):
@@ -378,6 +380,7 @@ Balasan bot / agent:
 | `feedbackFormUrl` | `String?` | URL form feedback yang ditemukan di teks (mengandung `view=widget`) |
 | `sourceDocuments` | `List<ChatSourceDocument>?` | Sumber dokumen jawaban AI (butuh `enableShowDocumentSource`) |
 | `components` | `List<ChatComponent>?` | Komponen interaktif yang dipisah dari `text` (7.6). `null` kalau tidak ada |
+| `icon` | `String?` | Ikon bubble pesan keluar dari `sendReaction` (diisi dari `QuickReply.icon`, mis. `MenuItem.icon`). `null` untuk pesan biasa dan seluruh pesan masuk. **Tidak dipulihkan dari riwayat** |
 
 ### 7.2 `Chat.State`
 
@@ -392,7 +395,7 @@ Balasan bot / agent:
 
 ### 7.3 `QuickReply`, `ButtonCarousel`, `ButtonAction`
 
-`QuickReply(label, value, shown, reactionType)`: `reactionType` = `NONE`, `LIKE`, `DISLIKE`. `LIKE`/`DISLIKE` ditentukan dari `value` yang diawali `{like-survey:` / `{dislike-survey:`.
+`QuickReply(label, value, shown, reactionType, icon)`: `reactionType` = `NONE`, `LIKE`, `DISLIKE`. `icon` (URL, opsional) tidak dikirim ke server; hanya dibawa ke bubble user sebagai `Chat.icon`. `LIKE`/`DISLIKE` ditentukan dari `value` yang diawali `{like-survey:` / `{dislike-survey:`.
 
 `ButtonCarousel(id, pictureLink, title, subTitle, buttonValues, buttonActions, isShown)`.
 
@@ -438,7 +441,7 @@ Balasan bot / agent:
 | `ChatComponent.Unknown` | `type`, `raw` (JSON komponen apa adanya) |
 | `ConnectFailureReason` | `NO_INTERNET`, `SERVER_UNREACHABLE`, `SERVER_ERROR`, `UNAUTHORIZED`, `UNKNOWN` |
 
-`Option` dan `MenuItem` punya `toQuickReply()` untuk dipakai dengan `sendReaction`. `ConfirmationItem` tidak punya, karena tidak dikirim sebagai pesan chat.
+`Option` dan `MenuItem` punya `toQuickReply()` untuk dipakai dengan `sendReaction`. `MenuItem.toQuickReply()` ikut membawa `icon`, sehingga bubble user dari pill yang di-tap punya `Chat.icon`. `ConfirmationItem` tidak punya, karena tidak dikirim sebagai pesan chat.
 
 ---
 
@@ -501,6 +504,24 @@ Restore memakai daftar tiket untuk mencari yang berstatus bukan `Closed`. Endpoi
 | Lainnya | `UNKNOWN` |
 
 ---
+
+### 8.9 Format teks balasan: markdown dan link
+
+`chat.text` dikirim apa adanya dari backend (setelah blok komponen dipisahkan). SDK **tidak** merender atau memproses markdown maupun link, jadi tampilannya sepenuhnya tugas app.
+
+| Yang dikirim backend | Hasil jika app hanya memakai renderer markdown dasar | Saran |
+|---|---|---|
+| `**tebal**`, list `1. ...`, paragraf | Dirender sebagai markdown | Pakai renderer markdown (mis. Markwon di Android) |
+| `[teks](https://contoh.id)` | Jadi link yang bisa diklik | Aman dipakai backend |
+| `https://contoh.id` atau `www.contoh.id` (URL polos) | **Tidak** jadi link, tampil sebagai teks biasa | App perlu *linkify* (mis. plugin Linkify di Markwon, `Linkify.WEB_URLS`) |
+| `contoh.id/abc` (tanpa `http`/`www`) | **Tidak dijamin** terdeteksi: bergantung pada pengenalan domain oleh `Linkify` Android | Kirim `[contoh.id/abc](https://contoh.id/abc)` supaya hasilnya pasti |
+
+Catatan:
+
+- Baris baru: satu `\n` di markdown standar biasanya digabung jadi spasi. Kalau app ingin tiap `\n` jadi baris baru, aktifkan opsi soft-break-jadi-newline di renderer (di Markwon: `SoftBreakAddsNewLinePlugin`), atau backend memakai paragraf terpisah.
+- Saat linkify, batasi ke URL web saja (`WEB_URLS`). Mengaktifkan deteksi nomor telepon membuat angka seperti `Rp25.000,00` ikut jadi link.
+- Link yang diklik biasanya membuka browser lewat `Intent.ACTION_VIEW`. Pastikan URL diawali skema (`https://`); `www.` saja perlu dilengkapi renderer.
+- Jawaban AI streaming mengirim teks kumulatif, jadi link bisa tampil terpotong sementara (mis. `https://con`) sampai chunk berikutnya datang. Itu sementara, bukan kesalahan data.
 
 ## 9. Pemetaan endpoint
 

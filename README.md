@@ -302,7 +302,7 @@ Event hasil request punya `status` (`SUCCESS` / `FAILED` / `CLOSE`). Selalu cek 
 |---|---|
 | `id` | ID pesan |
 | `answer` | `true` kalau pesan dari bot/agent |
-| `text` | Isi teks |
+| `text` | Isi teks. Bisa berisi markdown dan link; SDK tidak merendernya, dan URL polos perlu di-*linkify* oleh app. Lihat [TECHNICAL.md bagian 8.9](docs/TECHNICAL.md#89-format-teks-balasan-markdown-dan-link) |
 | `type` | `TEXT`, `IMAGE`, `DOCUMENT`, `AUDIO`, `VIDEO`, `QUICK_REPLY`, `BUTTON_CAROUSEL` |
 | `state` | Status pesan, lihat tabel di bawah |
 | `mediaLink` | URL media (untuk tipe file) |
@@ -313,6 +313,7 @@ Event hasil request punya `status` (`SUCCESS` / `FAILED` / `CLOSE`). Selalu cek 
 | `sourceDocuments` | Sumber dokumen jawaban AI |
 | `feedbackFormUrl` | URL form feedback |
 | `components` | Komponen interaktif (`radio`, `confirmation`, `menu`) yang dipisah dari `text`. Lihat [Komponen interaktif](#komponen-interaktif) |
+| `icon` | URL ikon pada bubble pesan keluar dari `sendReaction` (mis. pill menu yang di-tap), diambil dari `MenuItem.icon`. `null` untuk pesan biasa dan pesan masuk. Tidak dipulihkan dari riwayat |
 
 `state`:
 
@@ -427,6 +428,7 @@ Saat user memilih, kirim **payload** ke bot dengan bubble yang menampilkan `titl
 
 ```kotlin
 chatConnector.sendReaction(option.toQuickReply())   // Option / MenuItem sama-sama punya toQuickReply()
+// Untuk MenuItem, ikon pill ikut dibawa: bubble user yang dihasilkan punya chat.icon = item.icon
 ```
 
 `confirmation` **berbeda**: klik tidak mengirim pesan chat (tidak ada bubble user). App memanggil:
