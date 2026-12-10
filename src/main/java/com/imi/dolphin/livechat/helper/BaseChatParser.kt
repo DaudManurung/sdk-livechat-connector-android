@@ -184,7 +184,7 @@ internal open class BaseChatParser(
             }
         } catch (e: JSONException) {
             pictureLink = ""
-            e.printStackTrace()
+            Timber.e(e, "Gagal membentuk link gambar")
         }
         return pictureLink
     }

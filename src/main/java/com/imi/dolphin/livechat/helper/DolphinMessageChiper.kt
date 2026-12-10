@@ -5,10 +5,6 @@ import com.imi.dolphin.livechat.model.annotation.Encrypt
 import timber.log.Timber
 import java.security.SecureRandom
 import java.util.Base64
-import kotlin.reflect.KMutableProperty1
-import kotlin.reflect.full.findAnnotation
-import kotlin.reflect.full.memberProperties
-import kotlin.reflect.jvm.isAccessible
 
 
 internal object DolphinMessageChiper {
@@ -31,7 +27,7 @@ internal object DolphinMessageChiper {
         encryptedMessage.iv = iv
         encryptedMessage.salt = salt
 
-        processMessageProperties(encryptedMessage) { _, value ->
+        processMessageProperties(encryptedMessage) { value ->
             CryptoHelper.encryptMessage(iv, salt, key, value)
         }
 
@@ -45,24 +41,27 @@ internal object DolphinMessageChiper {
 
         val decryptedMessage = msgToDecrypt.copy()
 
-        processMessageProperties(decryptedMessage) { _, value ->
+        processMessageProperties(decryptedMessage) { value ->
             CryptoHelper.decryptMessage(msgToDecrypt.iv.orEmpty(), msgToDecrypt.salt.orEmpty(), key, value)
         }
 
         return decryptedMessage
     }
 
-    private inline fun processMessageProperties(message: ChatPayload, transform: (KMutableProperty1<ChatPayload, String?>, String) -> String) {
-        ChatPayload::class.memberProperties
-            .filterIsInstance<KMutableProperty1<ChatPayload, String?>>()
-            .filter { it.findAnnotation<Encrypt>() != null }
-            .forEach { prop ->
-                Timber.d("prop that decyrpted : ${prop.name}")
-                prop.isAccessible = true
-                prop.get(message)?.takeIf { it.isNotEmpty() }?.let { value ->
-                    prop.set(message, transform(prop, value))
-                }
+    // Java reflection (bukan kotlin-reflect) supaya SDK tidak butuh library tambahan. @Encrypt bertarget FIELD.
+    internal val encryptedFields by lazy {
+        ChatPayload::class.java.declaredFields
+            .filter { it.type == String::class.java && it.isAnnotationPresent(Encrypt::class.java) }
+            .onEach { it.isAccessible = true }
+    }
+
+    internal fun processMessageProperties(message: ChatPayload, transform: (String) -> String) {
+        encryptedFields.forEach { field ->
+            Timber.d("field diproses: ${field.name}")
+            (field.get(message) as String?)?.takeIf { it.isNotEmpty() }?.let { value ->
+                field.set(message, transform(value))
             }
+        }
     }
 
 }

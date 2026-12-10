@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.client
 
-import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.adapter.rxjava3.RxJava3CallAdapterFactory
@@ -10,6 +9,7 @@ internal class RetrofitClient(
     httpUrl: String,
     enableLogging: Boolean = false,
     networkLogger: ((String) -> Unit)? = null,
+    private val certificatePins: List<String> = emptyList(),
 ) {
     private val loggingInterceptor = HttpLoggingInterceptor(
         networkLogger?.let { cb -> HttpLoggingInterceptor.Logger { cb(it) } } ?: HttpLoggingInterceptor.Logger.DEFAULT
@@ -21,7 +21,7 @@ internal class RetrofitClient(
     }
 
     private val client by lazy {
-        OkHttpClient.Builder()
+        HttpClients.builder(httpUrl, certificatePins)
             .addInterceptor(loggingInterceptor)
             .build()
     }

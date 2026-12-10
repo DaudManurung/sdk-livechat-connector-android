@@ -20,6 +20,26 @@ data class DolphinCore(
     val maxUploadMessage : String = "Ukuran file melebihi batas maksimum [max_filesize].",
     val enableNetworkLogging : Boolean = false,
     val networkLogger : ((String) -> Unit)? = null,
+    /** Aktifkan log debug SDK (Timber) ke Logcat. Default mati. Jangan diaktifkan di build release. */
+    val enableDebugLog : Boolean = false,
+    /**
+     * Pin sertifikat untuk host [channelUrl] (REST dan WebSocket), format OkHttp: `sha256/<base64>`.
+     * Kosong = tanpa pinning. Sertakan minimal dua pin (aktif dan cadangan) supaya rotasi sertifikat tidak memutus app.
+     */
+    val certificatePins : List<String> = emptyList(),
+    /** Izinkan `http://`/`ws://` (tanpa TLS). Hanya untuk development lokal; default ditolak. */
+    val allowInsecureHttp : Boolean = false,
 ) {
+    init {
+        require(allowInsecureHttp || channelUrl.startsWith("https://", ignoreCase = true)) {
+            "channelUrl harus memakai https://. Untuk development lokal set allowInsecureHttp = true."
+        }
+    }
+
     val basicToken : String = AuthHelper.generateBasicToken(clientId, clientSecret)
+
+    /** Data class bawaan akan mencetak [clientSecret] dan [basicToken]; di sini disembunyikan. */
+    override fun toString(): String =
+        "DolphinCore(clientId=$clientId, clientSecret=***, channelUrl=$channelUrl, enableDebugLog=$enableDebugLog, " +
+            "certificatePins=${certificatePins.size}, allowInsecureHttp=$allowInsecureHttp)"
 }

@@ -1,15 +1,12 @@
 package com.imi.dolphin.livechat.implementation
 
-import android.content.SharedPreferences
-import android.media.metrics.Event
-import android.webkit.MimeTypeMap
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.imi.dolphin.livechat.client.HttpClients
 import com.imi.dolphin.livechat.connector.BaseChatConnector
 import com.imi.dolphin.livechat.helper.AuthHelper
 import com.imi.dolphin.livechat.helper.PhoneNumberNormalizer
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
-import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.helper.ChatHistoryParserImpl
 import com.imi.dolphin.livechat.helper.ChatParser
 import com.imi.dolphin.livechat.helper.ChatParserImpl
@@ -61,7 +58,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers
 import okhttp3.ResponseBody
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONObject
-import retrofit2.adapter.rxjava3.HttpException
+import retrofit2.HttpException
 import timber.log.Timber
 import ua.naiksoftware.stomp.Stomp
 import ua.naiksoftware.stomp.StompClient
@@ -267,14 +264,17 @@ internal class StompConnector(
     private fun connectToStomp() {
         val wsUrl = DolphinLiveChatHelper.convertHttpUrlToWsUrl(dolphinCore.channelUrl)
         val uri = "$wsUrl$WEBCHAT_WEBSOCKET_ENDPOINT${dolphinAccessToken.accessToken}"
-        Timber.d("Connecting to: $uri")
+        Timber.d("Connecting to: $wsUrl")
         sessionToken = AuthHelper.generatePlainToken(dolphinProfile)
 
         stompDisposables.dispose()
         stompDisposables = CompositeDisposable()
         if (::stompClient.isInitialized) stompClient.disconnect()
 
-        stompClient = Stomp.over(Stomp.ConnectionProvider.OKHTTP, uri)
+        stompClient = Stomp.over(
+            Stomp.ConnectionProvider.OKHTTP, uri, null,
+            HttpClients.builder(dolphinCore.channelUrl, dolphinCore.certificatePins).build()
+        )
             .withClientHeartbeat(25000)
             .withServerHeartbeat(25000)
 
@@ -466,9 +466,15 @@ internal class StompConnector(
             else -> dolphinAccessToken.accessToken.orEmpty()
         }
 
-        val chatPayload: ChatPayload = DolphinMessageChiper.decryptMessage(
-            chatPayloadEncrypted, CryptoHelper.generateCipherKey(dolphinCore.clientSecret, key)
-        )
+        val chatPayload: ChatPayload = try {
+            DolphinMessageChiper.decryptMessage(
+                chatPayloadEncrypted, CryptoHelper.generateCipherKey(dolphinCore.clientSecret, key)
+            )
+        } catch (e: CryptoHelper.CryptoException) {
+            // Pesan yang tidak bisa didekripsi dibuang; jangan tampilkan teks acak atau putus koneksi.
+            Timber.w("Pesan masuk dibuang: dekripsi gagal")
+            return
+        }
 
         if (chatPayloadEncrypted.token != null) {
             if (chatPayloadEncrypted.message == null && chatPayloadEncrypted.event == null) {
@@ -556,7 +562,7 @@ internal class StompConnector(
         }
 
         EventBus.getDefault().post(ChatEvent(chat = chat, type = ChatEvent.Type.INCOMING, status = ChatEvent.Status.INCOMING))
-        Timber.i("Incoming chat : ${chat.toString()}. messageType=${chatPayload.messageType}, state=${chat?.state}")
+        Timber.i("Incoming chat: id=${chat?.id}, type=${chat?.type}, state=${chat?.state}, messageType=${chatPayload.messageType}")
 
         chat?.dolphinAgent?.let { agent -> checkAndEmitHandover(agent, chatPayload.transactionId) }
 
@@ -1217,7 +1223,8 @@ internal class StompConnector(
         return if (isTokenExpired()) {
             getAuthToken().flatMap { authToken -> action(authToken) }
         } else {
-            action(dolphinAccessToken.accessToken!!)
+            // defer: exception dari action (mis. enkripsi gagal) menjadi onError, bukan dilempar ke pemanggil.
+            Single.defer { action(dolphinAccessToken.accessToken!!) }
         }
     }
 

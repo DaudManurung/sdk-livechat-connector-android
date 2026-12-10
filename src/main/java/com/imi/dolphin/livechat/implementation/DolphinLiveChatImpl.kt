@@ -9,12 +9,10 @@ import timber.log.Timber
 internal class DolphinLiveChatImpl : DolphinLiveChat {
     private lateinit var dolphinCore: DolphinCore
 
-    init {
-        Timber.plant(Timber.DebugTree())
-    }
-
     override fun init(dolphinCore: DolphinCore) {
         this.dolphinCore = dolphinCore
+        // Log SDK hanya aktif kalau diminta eksplisit; default mati supaya tidak ada data ke Logcat di produksi.
+        if (dolphinCore.enableDebugLog && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
     }
 
     override fun getConnector(dolphinProfile: DolphinProfile, context: Context): com.imi.dolphin.livechat.contract.ChatConnector {

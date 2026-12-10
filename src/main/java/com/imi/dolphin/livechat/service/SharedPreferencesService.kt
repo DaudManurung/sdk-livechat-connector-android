@@ -2,7 +2,6 @@ package com.imi.dolphin.livechat.service
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.core.content.edit
 
 internal class SharedPreferencesService(context: Context) {
     companion object {
@@ -17,9 +16,6 @@ internal class SharedPreferencesService(context: Context) {
     }
 
     fun writeStringValueToSharedPreferences(key: String, value: String) {
-        sharedPreferences.edit {
-            putString(key, value)
-            apply()
-        }
+        sharedPreferences.edit().putString(key, value).apply()
     }
 }

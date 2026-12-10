@@ -44,7 +44,7 @@ internal class DolphinLiveChatApiImpl(
     private val contactIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val apiService: DolphinApiService =
-        RetrofitClient(dolphinCore.channelUrl, dolphinCore.enableNetworkLogging, dolphinCore.networkLogger).instance.create(DolphinApiService::class.java)
+        RetrofitClient(dolphinCore.channelUrl, dolphinCore.enableNetworkLogging, dolphinCore.networkLogger, dolphinCore.certificatePins).instance.create(DolphinApiService::class.java)
 
     override fun getAccessToken(refreshToken: String?): Single<DolphinAccessToken> {
         val data = if (refreshToken != null) {

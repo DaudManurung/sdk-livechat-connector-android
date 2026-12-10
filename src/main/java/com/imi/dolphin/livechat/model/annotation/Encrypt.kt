@@ -1,5 +1,5 @@
 package com.imi.dolphin.livechat.model.annotation
 
-@Target(AnnotationTarget.PROPERTY)
+@Target(AnnotationTarget.FIELD)
 @Retention(AnnotationRetention.RUNTIME)
 internal annotation class Encrypt

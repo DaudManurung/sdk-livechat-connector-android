@@ -1,18 +1,9 @@
 package com.imi.dolphin.livechat.connector
 
-import com.imi.dolphin.livechat.helper.CryptoHelper.logThis
-import com.imi.dolphin.livechat.model.event.ConnectEvent
-import com.imi.dolphin.livechat.service.DolphinLiveChatApi
-import com.imi.dolphin.livechat.service.DolphinLiveChatApiImpl
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.CompletableTransformer
-import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
-import org.greenrobot.eventbus.EventBus
-import timber.log.Timber
-
-
 open class BaseChatConnector {
     companion object {
         private const val TAG = "DolphinConnect"

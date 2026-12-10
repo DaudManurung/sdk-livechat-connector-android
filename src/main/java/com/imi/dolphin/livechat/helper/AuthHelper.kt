@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.helper
 
-import android.util.Base64
 import com.imi.dolphin.livechat.model.DolphinCore
 import com.imi.dolphin.livechat.model.DolphinProfile
 import java.nio.charset.StandardCharsets
@@ -20,7 +19,7 @@ internal object AuthHelper {
     fun generateBasicToken(clientId: String, clientSecret: String): String {
         val data = "$clientId:$clientSecret".toByteArray(StandardCharsets.UTF_8)
 
-        return Base64.encodeToString(data, Base64.NO_WRAP)
+        return java.util.Base64.getEncoder().encodeToString(data)
     }
 
     fun generatePlainToken(dolphinProfile: DolphinProfile) : String {
@@ -38,7 +37,7 @@ internal object AuthHelper {
                 sb.append(String.format("%02x", b and 0xff.toByte()))
             }
         } catch (e: NoSuchAlgorithmException) {
-            e.printStackTrace()
+            throw IllegalStateException("MD5 tidak tersedia", e)
         }
 
         return sb.toString()

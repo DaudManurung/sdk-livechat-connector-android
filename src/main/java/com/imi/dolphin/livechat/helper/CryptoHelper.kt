@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.helper
 
-import android.util.Base64
 import com.imi.dolphin.livechat.helper.AuthHelper.generateMD5
 import com.imi.dolphin.livechat.helper.DolphinMessageChiper.encodeToString
 import timber.log.Timber
@@ -12,9 +11,11 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 internal object CryptoHelper {
-    private fun String.decodeBase64(): ByteArray {
-        return Base64.decode(this, Base64.DEFAULT)
-    }
+    /** Dilempar kalau enkripsi/dekripsi gagal. Pesan sengaja tidak memuat key maupun isi pesan. */
+    class CryptoException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    // MIME decoder: mengabaikan karakter di luar alfabet (spasi/newline), setara perilaku android.util.Base64.DEFAULT.
+    private fun String.decodeBase64(): ByteArray = java.util.Base64.getMimeDecoder().decode(this)
 
     fun Timber.Forest.logThis(): Timber.Tree {
         return tag(Thread.currentThread().stackTrace[2].methodName)
@@ -44,8 +45,10 @@ internal object CryptoHelper {
                 else -> value
             }
         } catch (e: Exception) {
-            Timber.e(e, "Decryption failed on key: $key, value: $value")
-            value
+            // Gagal tertutup: jangan pernah mengembalikan teks asli sebagai "hasil" enkripsi/dekripsi.
+            val op = if (action == Cipher.ENCRYPT_MODE) "enkripsi" else "dekripsi"
+            Timber.e("Crypto gagal ($op): ${e.javaClass.simpleName}")
+            throw CryptoException("Gagal $op pesan", e)
         }
     }
 

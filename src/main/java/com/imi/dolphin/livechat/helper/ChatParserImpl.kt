@@ -9,6 +9,7 @@ import com.imi.dolphin.livechat.model.DolphinCore
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.Date
+import timber.log.Timber
 
 internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: DolphinAccessToken) :
     BaseChatParser(dolphinCore, dolphinAccessToken), ChatParser {
@@ -71,7 +72,7 @@ internal class ChatParserImpl(dolphinCore: DolphinCore, dolphinAccessToken: Dolp
             }
             chat.buttonCarouselList = buttonCarouselList
         } catch (e: JSONException) {
-            e.printStackTrace()
+            Timber.e(e, "Gagal parse carousel")
         }
 
         return chat

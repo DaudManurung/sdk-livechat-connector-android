@@ -1,7 +1,7 @@
 package com.imi.dolphin.livechat.helper
 
 import com.imi.dolphin.livechat.model.event.ConnectFailureReason
-import retrofit2.adapter.rxjava3.HttpException
+import retrofit2.HttpException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketException

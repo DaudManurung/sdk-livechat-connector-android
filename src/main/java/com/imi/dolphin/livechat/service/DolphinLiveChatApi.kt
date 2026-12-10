@@ -1,6 +1,5 @@
 package com.imi.dolphin.livechat.service
 
-import android.provider.ContactsContract.CommonDataKinds.Email
 import com.imi.dolphin.livechat.helper.ChatHistoryParser
 import com.imi.dolphin.livechat.model.DolphinAccessToken
 import com.imi.dolphin.livechat.model.Chat
