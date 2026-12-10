@@ -3,7 +3,8 @@
 SDK Kotlin untuk menghubungkan aplikasi Android ke live chat [3Dolphins](https://3dolphins.ai).
 
 - Min Android API **26**, Java **11+**
-- Event dikirim lewat **EventBus**
+- Dikirim sebagai **satu file AAR**, tanpa dependency tambahan di sisi app (kecuali Kotlin stdlib)
+- Event dikirim lewat **EventBus** bawaan SDK (`com.imi.dolphin.livechat.eventbus`)
 - Mendukung: chat teks & file, bot streaming, handover ke agent, antrian, riwayat chat, rating 👍/👎, favorite, dan sumber dokumen
 - Referensi teknis per fungsi, event, dan endpoint: [docs/TECHNICAL.md](docs/TECHNICAL.md)
 
@@ -29,51 +30,83 @@ SDK Kotlin untuk menghubungkan aplikasi Android ke live chat [3Dolphins](https:/
 
 ### a. Taruh AAR
 
-Build AAR dari project SDK ini:
-
-```
-./gradlew assembleRelease
-```
-
-Hasilnya ada di `build/outputs/aar/` dengan nama `dolphin-livechat-release-<yyMMdd-HHmm>.aar`.
-Copy ke folder `app/libs/` di aplikasi kamu.
-
-> Cukup **satu** AAR aktif di `libs/`. Hapus versi lama saat update, kalau tidak akan muncul error *duplicate class*.
-
-### b. Tambah dependency
-
-AAR **tidak membawa dependency-nya**, jadi tambahkan sendiri di `app/build.gradle.kts`:
+SDK dikirim sebagai **satu file**: `dolphin-livechat-single-<yyMMdd-HHmm>.aar` (cara build-nya di [bab 11](#11-build-sdk)). Copy ke `app/libs/`, lalu di `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
     implementation(fileTree("libs") { include("*.aar") })
-
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
-    implementation("com.squareup.retrofit2:adapter-rxjava3:2.11.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-    implementation("io.reactivex.rxjava3:rxjava:3.1.10")
-    implementation("io.reactivex.rxjava3:rxandroid:3.0.2")
-    implementation("org.greenrobot:eventbus:3.3.1")
-    implementation("org.java-websocket:Java-WebSocket:1.6.0")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.15.0")
-    implementation("com.jakewharton.timber:timber:5.0.1")
-    implementation("androidx.core:core-ktx:1.12.0")
 }
 ```
 
-Library STOMP sudah ikut di dalam AAR, jadi **tidak perlu** menambah dependency STOMP atau repo JitPack.
+Itu saja. Library yang dipakai SDK (OkHttp, Okio, Retrofit, Gson, RxJava, EventBus, Timber, STOMP) **sudah ada di dalam AAR** dengan nama package yang digeser, jadi:
 
-> Kalau ada dependency di atas yang terlewat, aplikasi akan crash `NoClassDefFoundError` saat runtime.
+- tidak ada yang perlu diunduh dari Maven/CDN (aman untuk jaringan dengan proxy/whitelist ketat);
+- tidak bentrok dengan library yang sama di app (mis. app memakai OkHttp versi lain).
 
-Permission `INTERNET` sudah dibawa SDK lewat manifest.
+Syarat di sisi app:
+
+| Syarat | Keterangan |
+|---|---|
+| `minSdk` 26, Java 11+ | |
+| Kotlin stdlib | Otomatis ada di project Kotlin. App Java murni: tambahkan `org.jetbrains.kotlin:kotlin-stdlib` |
+| Permission `INTERNET` | Sudah dibawa SDK lewat manifest |
+
+> Cukup **satu** AAR aktif di `libs/`. Hapus versi lama saat update, kalau tidak akan muncul error *duplicate class*.
+
+### b. Import EventBus dari SDK
+
+Event diterima lewat EventBus **bawaan SDK**, bukan `org.greenrobot.eventbus`:
+
+```kotlin
+import com.imi.dolphin.livechat.eventbus.EventBus
+import com.imi.dolphin.livechat.eventbus.Subscribe
+import com.imi.dolphin.livechat.eventbus.ThreadMode
+```
+
+> Kalau tidak sengaja meng-import `org.greenrobot.eventbus.*` (mis. karena app juga memakai EventBus sendiri), handler **tidak akan pernah dipanggil**: itu bus yang berbeda. Keduanya boleh hidup berdampingan, asal import-nya benar.
+
+### c. Lisensi komponen pihak ketiga
+
+AAR memuat daftar komponen dan teks lisensinya:
+
+- `assets/dolphin-livechat/THIRD_PARTY_NOTICES.txt`: komponen, versi, lisensi (Apache-2.0; `reactive-streams` MIT-0; STOMP MIT)
+- `assets/dolphin-livechat/sbom.cdx.json`: daftar yang sama dalam format CycloneDX, untuk pemindai SCA/SBOM
+
+Karena package-nya digeser, scanner dependency tidak akan mengenali library itu dari nama class. Pakai `sbom.cdx.json` sebagai acuan.
+
+### d. (Alternatif) AAR biasa + dependency terpisah
+
+Untuk tim yang ingin mengatur versi library sendiri, `./gradlew assembleRelease` menghasilkan AAR **tanpa** library di dalamnya (`dolphin-livechat-release-<yyMMdd-HHmm>.aar`). App lalu wajib menambahkan:
+
+```kotlin
+implementation("com.squareup.retrofit2:retrofit:2.11.0")
+implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+implementation("com.squareup.retrofit2:adapter-rxjava3:2.9.0")
+implementation("com.squareup.okhttp3:okhttp:4.12.0")
+implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+implementation("io.reactivex.rxjava3:rxjava:3.1.10")
+implementation("io.reactivex.rxjava3:rxandroid:3.0.2")
+implementation("org.greenrobot:eventbus:3.3.1")
+implementation("com.jakewharton.timber:timber:5.0.1")
+```
+
+Pada AAR biasa, EventBus-nya adalah `org.greenrobot.eventbus.*`. Kalau ada yang terlewat, app crash `NoClassDefFoundError` saat runtime.
 
 ---
 
 ## 2. Quick start
 
 ```kotlin
+import com.imi.dolphin.livechat.DolphinLiveChatFactory
+import com.imi.dolphin.livechat.contract.ChatConnector
+import com.imi.dolphin.livechat.eventbus.EventBus      // EventBus bawaan SDK
+import com.imi.dolphin.livechat.eventbus.Subscribe
+import com.imi.dolphin.livechat.eventbus.ThreadMode
+import com.imi.dolphin.livechat.model.DolphinCore
+import com.imi.dolphin.livechat.model.DolphinProfile
+import com.imi.dolphin.livechat.model.event.ChatEvent
+import com.imi.dolphin.livechat.model.event.ConnectEvent
+
 class ChatActivity : AppCompatActivity() {
 
     private lateinit var chatConnector: ChatConnector
@@ -147,7 +180,7 @@ Wajib diisi: `clientId`, `clientSecret`, `channelUrl`. Sisanya opsional.
 |---|---|---|
 | `clientId` | – | Client ID dari 3Dolphins |
 | `clientSecret` | – | Client secret dari 3Dolphins |
-| `channelUrl` | – | URL server channel |
+| `channelUrl` | – | URL server channel. **Wajib `https://`**; `http://` ditolak saat `DolphinCore` dibuat |
 | `triggerMenu` | `null` | Menu/topik yang otomatis dikirim ke bot saat connect |
 | `showTriggerMenu` | `false` | Aktifkan trigger menu |
 | `enableChatHistory` | `false` | Saat connect, chat dari tiket yang **belum di-close** otomatis dimuat (lewat `ChatHistoryEvent`). Tiket yang sudah di-close tidak dimuat lagi, jadi setelah `startNewChat()` chat mulai kosong. Kalau gagal dimuat, `ChatHistoryEvent` berstatus `FAILED` (isi `message`). Method riwayat (`getHistoryList`, `getTicketHistory`, ...) tetap bisa dipakai walau flag ini `false` |
@@ -161,6 +194,12 @@ Wajib diisi: `clientId`, `clientSecret`, `channelUrl`. Sisanya opsional.
 | `maxUploadFileMb` | `null` | Batas ukuran upload (MB) |
 | `maxUploadMessage` | `"Ukuran file melebihi batas maksimum [max_filesize]."` | Pesan error kalau file terlalu besar |
 | `enableNetworkLogging` | `false` | Tampilkan log request/response HTTP di Logcat. **Hanya untuk debug**, isinya memuat token dan data chat |
+| `networkLogger` | `null` | Callback penerima baris log HTTP (pengganti Logcat) saat `enableNetworkLogging = true` |
+| `enableDebugLog` | `false` | Log internal SDK ke Logcat. **Hanya untuk debug**. Saat `false`, SDK tidak menulis isi chat, token, atau data user ke Logcat |
+| `certificatePins` | kosong | Certificate pinning untuk host `channelUrl` (REST dan WebSocket), format `sha256/<base64>`. Sertakan minimal 2 pin (aktif + cadangan) |
+| `allowInsecureHttp` | `false` | Izinkan `http://`/`ws://`. **Hanya untuk development lokal** |
+
+> Contoh aman untuk build debug vs release: `enableNetworkLogging = BuildConfig.DEBUG`, `enableDebugLog = BuildConfig.DEBUG`. `DolphinCore.toString()` tidak mencetak `clientSecret`.
 
 Contoh:
 
@@ -535,18 +574,26 @@ fun onConnect(e: ConnectEvent) {
 - `EventBus.register` → `onCreate`/`onStart`, `unregister` → `onDestroy`/`onStop`
 - `dispose()` → **wajib** dipanggil saat layar chat ditutup, atau saat user keluar dari percakapan
 - Pakai `ThreadMode.MAIN` di handler yang update UI
+- Jangan izinkan user mengirim pesan baru saat bot masih menjawab; SDK tidak memblokirnya (lihat [TECHNICAL.md 8.11](docs/TECHNICAL.md#811-satu-giliran-per-percakapan))
 
 ---
 
 ## 10. ProGuard / R8
 
-Rule untuk SDK sudah dibawa otomatis lewat `consumer-rules.pro`, jadi **tidak perlu** menambah rule apa pun di aplikasi kamu.
+Rule untuk SDK **dan** library yang ada di dalamnya sudah dibawa AAR (`proguard.txt`), jadi **tidak perlu** menambah rule apa pun di aplikasi kamu. Sudah diuji dengan app release (R8 minify) yang `proguard-rules.pro`-nya kosong: connect, kirim/terima, streaming jawaban AI, dan rating berjalan.
 
-Kalau di release build (minify aktif) ada crash atau response gagal ter-parse, sementara debug normal, sementara tambahkan ini di `proguard-rules.pro` aplikasi dan kabari tim SDK:
+Rule itu antara lain menjaga:
+
+- method `@Subscribe` di app (dipanggil lewat refleksi; tanpa rule ini R8 membuangnya dan event tidak pernah sampai);
+- generic signature tipe return Retrofit (`Single<...>`); tanpa ini muncul `Single return type must be parameterized`.
+
+Kalau di release build ada crash atau response gagal ter-parse sementara debug normal, sementara tambahkan ini di `proguard-rules.pro` aplikasi dan kabari tim SDK:
 
 ```
 -keep class com.imi.dolphin.livechat.** { *; }
 ```
+
+(Rule itu ikut menjaga semua library di dalam AAR, karena semuanya sudah digeser ke bawah `com.imi.dolphin.livechat`.)
 
 ---
 
@@ -555,12 +602,19 @@ Kalau di release build (minify aktif) ada crash atau response gagal ter-parse, s
 ```
 git clone ssh://git@jupiter.3dolphinsocial.com:2022/3dolphins/dolphin-sdk/imi-dolphin-livechat-kotlin.git
 cd imi-dolphin-livechat-kotlin
-./gradlew assembleRelease
+./gradlew singleAar
 ```
 
-Output: `build/outputs/aar/dolphin-livechat-release-<yyMMdd-HHmm>.aar`
+| Task | Output | Isi |
+|---|---|---|
+| `./gradlew singleAar` | `build/outputs/aar-single/dolphin-livechat-single-<yyMMdd-HHmm>.aar` | **AAR tunggal untuk client**: SDK + library (package digeser) + rule R8 + lisensi/SBOM |
+| `./gradlew assembleRelease` | `build/outputs/aar/dolphin-livechat-release-<yyMMdd-HHmm>.aar` | AAR biasa, tanpa library (lihat [1.d](#d-alternatif-aar-biasa--dependency-terpisah)) |
 
-> Cap waktu di nama file diambil saat konfigurasi Gradle. Kalau configuration cache aktif, cap bisa basi dan menimpa file lama. Build dengan `./gradlew assembleRelease --no-configuration-cache`, lalu cek waktu modifikasi AAR-nya.
+Cara kerja `singleAar`: library pihak ketiga digabung ke `classes.jar` dan package-nya digeser ke `com.imi.dolphin.livechat.shaded.*` (EventBus ke `com.imi.dolphin.livechat.eventbus`, STOMP ke `com.imi.dolphin.livechat.shaded.stomp`), lalu rule R8 dan `legal/` ikut dimasukkan.
+
+> **Update versi library?** Perbarui juga `legal/THIRD_PARTY_NOTICES.txt` dan `legal/sbom.cdx.json`. Task `singleAar` sengaja **gagal** kalau ada library yang di-embed tapi belum tercatat di SBOM.
+
+> Cap waktu di nama file diambil saat konfigurasi Gradle. Kalau configuration cache aktif, cap bisa basi dan menimpa file lama. Untuk `assembleRelease`, build dengan `--no-configuration-cache` lalu cek waktu modifikasi AAR-nya. Task `singleAar` sudah otomatis menonaktifkan configuration cache.
 
 Unit test: `./gradlew testDebugUnitTest`
 

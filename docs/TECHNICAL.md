@@ -37,6 +37,18 @@ App ◄─────┘
 - Pesan chat lewat **STOMP/WebSocket** (payload dienkripsi AES-CBC dengan kunci turunan `clientSecret` + `access_token`). Operasi lain (riwayat, rating, cancel, upload) lewat **REST**.
 - Hasil operasi asinkron (koneksi, riwayat, rating, dll.) diposting dari main thread. Event yang diposting langsung oleh fungsinya sendiri (bubble pesan keluar di `sendMessage`, penolakan file di `sendFile`) memakai **thread pemanggil**, jadi panggil fungsi itu dari main thread (lihat [6.2](#62-urutan-event-pesan)). Pakai `@Subscribe(threadMode = ThreadMode.MAIN)` untuk handler yang menyentuh UI.
 
+### Distribusi: AAR tunggal
+
+Untuk client, SDK dikirim sebagai satu AAR (`./gradlew singleAar`). Library pihak ketiga digabung ke dalamnya dan package-nya digeser (relocation):
+
+| Library asli | Package di dalam AAR |
+|---|---|
+| OkHttp, Okio, Retrofit, Gson, RxJava, Reactive Streams, Timber | `com.imi.dolphin.livechat.shaded.*` (internal, jangan dipakai app) |
+| EventBus (`org.greenrobot.eventbus`) | `com.imi.dolphin.livechat.eventbus` (**bagian API publik**: `EventBus`, `Subscribe`, `ThreadMode`) |
+| StompProtocolAndroid (`ua.naiksoftware.stomp`, salinan source yang dimodifikasi, MIT) | `com.imi.dolphin.livechat.shaded.stomp` (internal) |
+
+Satu-satunya yang diasumsikan ada di app adalah Kotlin stdlib dan framework Android. Ini diverifikasi dengan app uji yang hanya berisi AAR tunggal (classpath: `kotlin-stdlib` saja, release dengan R8 minify, rule app kosong): connect, kirim/terima, streaming jawaban AI, dan rating berjalan, dan classloader app tidak melihat satu pun library asli.
+
 ### Komponen publik
 
 | Komponen | Fungsi |
@@ -474,9 +486,17 @@ Restore memakai daftar tiket untuk mencari yang berstatus bukan `Closed`. Endpoi
 
 ### 8.6 Logging
 
-- `DolphinCore.enableNetworkLogging = true`: log request/response HTTP (level `BODY`; header `Authorization`, `Cookie`, `Set-Cookie` di-redact, tetapi **token di body/query tetap terlihat**). Tag Logcat: `okhttp.OkHttpClient`.
-- `DolphinCore.networkLogger: ((String) -> Unit)?`: kalau diisi, baris log HTTP dikirim ke callback itu (bukan ke Logcat).
-- Log SDK lain memakai Timber (`Timber.DebugTree` ditanam saat `DolphinLiveChatImpl` dibuat). **Debug saja**, jangan diaktifkan di release.
+Default-nya **tidak ada data sensitif yang ditulis ke Logcat**.
+
+| Sumber log | Aktif kalau | Isi |
+|---|---|---|
+| HTTP (OkHttp) | `enableNetworkLogging = true` | Request/response level `BODY`. Header `Authorization`, `Cookie`, `Set-Cookie` di-redact, tetapi **token di body/query tetap terlihat**. Tag `okhttp.OkHttpClient`, atau ke `networkLogger` kalau diisi |
+| Log internal SDK (Timber) | `enableDebugLog = true` | Alur koneksi, metadata pesan (id, type, state). Tidak mencetak isi chat, token, maupun URL WebSocket berisi token |
+| Library STOMP | selalu | Hanya `Send STOMP frame` / `Receive STOMP frame`, **tanpa** header dan payload |
+
+- Aktifkan `enableNetworkLogging` dan `enableDebugLog` **hanya di build debug** (mis. `BuildConfig.DEBUG`).
+- Pada AAR tunggal, Timber yang dipakai SDK sudah digeser, jadi log SDK tidak bisa dimatikan lewat `Timber.uprootAll()` milik app. Pengendaliannya hanya lewat `enableDebugLog`.
+- `DolphinCore.toString()` menyembunyikan `clientSecret` dan `basicToken`.
 
 ### 8.7 Pemisahan komponen dari teks
 
@@ -523,6 +543,38 @@ Catatan:
 - Link yang diklik biasanya membuka browser lewat `Intent.ACTION_VIEW`. Pastikan URL diawali skema (`https://`); `www.` saja perlu dilengkapi renderer.
 - Jawaban AI streaming mengirim teks kumulatif, jadi link bisa tampil terpotong sementara (mis. `https://con`) sampai chunk berikutnya datang. Itu sementara, bukan kesalahan data.
 
+### 8.10 Keamanan
+
+**Yang dijaga SDK:**
+
+| Aspek | Perilaku |
+|---|---|
+| Transport | `channelUrl` wajib `https://` (koneksi realtime otomatis `wss://`). `http://` ditolak saat `DolphinCore` dibuat, kecuali `allowInsecureHttp = true` (khusus development) |
+| Validasi sertifikat | Memakai validasi TLS bawaan Android. SDK tidak memasang `TrustManager` atau `HostnameVerifier` sendiri |
+| Certificate pinning | Opsional lewat `certificatePins` (format `sha256/<base64>`), berlaku untuk REST dan WebSocket ke host `channelUrl`. Pin salah = koneksi ditolak (`SSLPeerUnverifiedException`). Sertakan pin cadangan |
+| Enkripsi pesan | Field pesan dienkripsi AES sebelum dikirim lewat STOMP. **Gagal tertutup**: kalau enkripsi gagal, pesan **tidak** dikirim dan app menerima `ChatEvent(MESSAGE_SEND_FAILED)`. Pesan masuk yang gagal didekripsi dibuang (tidak ditampilkan sebagai teks acak) |
+| Log | Lihat [8.6](#86-logging). Kunci enkripsi dan isi pesan tidak pernah ditulis ke log |
+| Komponen pihak ketiga | Daftar dan lisensi di `assets/dolphin-livechat/` dalam AAR (`THIRD_PARTY_NOTICES.txt`, `sbom.cdx.json`) |
+
+**Batasan yang butuh perubahan backend** (tidak bisa diselesaikan dari SDK saja):
+
+- `clientSecret` berada di aplikasi, dan token OAuth didapat dengan password grant memakai `clientId`/`clientSecret`, sehingga token terikat ke **client**, bukan ke user. Secret di aplikasi mobile bisa diekstrak. Idealnya backend bank menerbitkan token per user yang berumur pendek.
+- `sessionToken` (penentu topic STOMP) adalah `md5(username + email + phoneNumber + uid)`, jadi bisa ditebak dari data user. Keamanannya bergantung pada broker yang memeriksa hak subscribe per user.
+- Enkripsi pesan memakai AES-CBC tanpa MAC, dengan kunci turunan dari `clientSecret`. Pada praktiknya, kerahasiaan pesan bergantung pada TLS.
+- `token` dan `access_token` dikirim di query string REST dan di path URL WebSocket, sehingga bisa tercatat di log proxy/server.
+
+### 8.11 Satu giliran per percakapan
+
+SDK **tidak** memblokir pengiriman pesan saat bot masih menjawab. Kalau app mengizinkan, user bisa mengirim pesan baru (lewat ketikan, pill, card, atau lampiran) sebelum jawaban sebelumnya selesai, dan dua jawaban akan berjalan bersamaan.
+
+Pola yang dipakai sample app:
+
+- Anggap "sedang menjawab" sejak bubble pesan user muncul sampai balasan bot pertama datang, atau sampai jawaban AI selesai (`GeneratingStatusEvent.isGenerated`, `Chat.State.GENERATED`, atau `GenerationStoppedEvent`).
+- Selama itu, tolak semua jalur kirim dan redupkan komponen yang bisa diklik.
+- Tambahkan guard klik ganda per komponen: listener di view bisa memegang data lama sampai list ter-render ulang.
+
+Sample app juga memakai variasi untuk card (`radio`): klik hanya mengisi input dengan `payload`, dan pengiriman tetap lewat tombol Send. Ini pilihan UI, bukan perilaku SDK.
+
 ## 9. Pemetaan endpoint
 
 Semua REST memakai `channelUrl` sebagai base URL. Berguna untuk debugging dan koordinasi dengan backend.
@@ -553,7 +605,12 @@ Semua REST memakai `channelUrl` sebagai base URL. Berguna untuk debugging dan ko
 
 | Gejala | Penyebab umum | Tindakan |
 |---|---|---|
-| `NoClassDefFoundError` saat runtime | Dependency wajib SDK belum ditambahkan di app | Cek daftar dependency di README bagian instalasi |
+| Handler `@Subscribe` tidak pernah dipanggil | Import EventBus salah: memakai `org.greenrobot.eventbus` dengan AAR tunggal (bus yang berbeda) | Import `com.imi.dolphin.livechat.eventbus.*` |
+| Handler jalan di debug, tidak di release | AAR lama tanpa rule R8 untuk EventBus yang digeser; R8 membuang method `@Subscribe` | Pakai AAR tunggal terbaru |
+| Crash `Unable to create call adapter … Single return type must be parameterized` di release | AAR lama: R8 full mode membuang generic signature `Single<…>` | Pakai AAR terbaru (rule sudah ditambahkan, juga di AAR biasa) |
+| `IllegalArgumentException: channelUrl harus memakai https://` | `channelUrl` memakai `http://` | Pakai `https://`; untuk development lokal set `allowInsecureHttp = true` |
+| `SSLPeerUnverifiedException: Certificate pinning failure` | `certificatePins` tidak cocok dengan sertifikat server (mis. sertifikat diganti, atau ada proxy yang memotong TLS) | Perbarui pin; pastikan ada pin cadangan |
+| `NoClassDefFoundError` saat runtime | Hanya pada AAR **biasa**: dependency wajib belum ditambahkan | Pakai AAR tunggal, atau lengkapi daftar di README 1.d |
 | `ConnectEvent(FAILED)` dengan `message` berakhiran "gagal setelah 3 kali percobaan ulang" | Jaringan/server tidak bisa dijangkau | Cek jaringan; `connect()` lagi |
 | `message = "STOMP connection error : null"` | Library STOMP tidak memberi alasan saat soket putus | Normal untuk putus jaringan |
 | `HTTP 401` pada request pertama contact baru | Sesi belum terbentuk di server | SDK otomatis mengulang (maks 3x) |
@@ -563,15 +620,16 @@ Semua REST memakai `channelUrl` sebagai base URL. Berguna untuk debugging dan ko
 | JSON `{"components":...}` tampil mentah di bubble | App memakai AAR lama (tanpa `ChatComponent`), atau JSON-nya tidak valid | Pakai SDK terbaru. Cek format di README; JSON invalid sengaja dibiarkan di teks |
 | Komponen tampil tapi kepotong di bubble | Container komponen `match_parent` di dalam bubble `wrap_content` (lebar tidak ikut dihitung) | Set container `wrap_content` dan beri lebar/min-width pada child |
 | Baris baru dari bot nyatu jadi satu paragraf | Markdown menganggap newline tunggal sebagai spasi | Pasang `SoftBreakAddsNewLinePlugin` (Markwon), atau backend memberi dua spasi di akhir baris |
-| Tidak ada log HTTP di Logcat | Tag yang dicari salah | Pakai tag `okhttp.OkHttpClient` dan set `enableNetworkLogging = true` |
+| Tidak ada log HTTP di Logcat | Logging mati (default) atau tag salah | Set `enableNetworkLogging = true` (debug saja), tag `okhttp.OkHttpClient` |
+| Tidak ada log SDK sama sekali | `enableDebugLog` mati (default) | Set `enableDebugLog = true` di build debug |
 
-Melihat log:
+Melihat log (build debug dengan `enableNetworkLogging` dan `enableDebugLog` aktif):
 
 ```bash
 adb logcat -c && adb logcat -s okhttp.OkHttpClient DolphinSDK StompConnector
 ```
 
-(`DolphinSDK` adalah tag yang dipakai sample app untuk log event; tag internal SDK berbeda per kelas.)
+(`DolphinSDK` adalah tag yang dipakai sample app untuk log event, hanya di build debug. Tag internal SDK berbeda per kelas, dan di release ter-obfuscate.)
 
 ---
 
@@ -589,4 +647,9 @@ adb logcat -c && adb logcat -s okhttp.OkHttpClient DolphinSDK StompConnector
 - Komponen: type `radio` / `confirmation` / `menu` saja. Type lain jadi `Unknown`.
 - `sendConfirmation` belum melakukan apa-apa karena endpoint konfirmasi belum ada. Status "sudah dipilih" hanya di UI (lokal).
 - `ConnectFailureReason` memakai heuristik exception; `NO_INTERNET` vs `SERVER_UNREACHABLE` bisa ambigu. Kasus `SERVER_UNREACHABLE` dan `SERVER_ERROR` baru dicakup unit test, belum diuji langsung terhadap server mati.
+- SDK tidak memblokir pengiriman saat bot masih menjawab; aturan satu giliran tugas app (lihat [8.11](#811-satu-giliran-per-percakapan)).
+- `Chat.icon` (ikon pill yang di-tap) tidak dikirim ke server dan tidak dipulihkan dari riwayat.
+- Batasan keamanan yang butuh perubahan backend: lihat [8.10](#810-keamanan).
+- Field payload `language` dikirim backend dalam bentuk terenkripsi, tetapi SDK tidak mendekripsinya (belum dipakai). Field `summary`, `displayMessage`, `documentId` dari backend belum diteruskan ke app.
+- AAR tunggal: belum diuji di app yang memakai rule R8 sendiri yang agresif, atau Kotlin stdlib di bawah 1.9.
 - Perilaku di atas diverifikasi terhadap environment Apollo; environment lain bisa berbeda (mis. endpoint rating di beta mengembalikan `result: null`).
