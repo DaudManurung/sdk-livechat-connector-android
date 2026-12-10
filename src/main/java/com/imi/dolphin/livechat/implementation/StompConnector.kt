@@ -796,7 +796,7 @@ internal class StompConnector(
 
     fun sendReaction(quickReply: QuickReply) {
         val displayText = chatHistoryParser.reactionEmoji(quickReply.reactionType) ?: quickReply.label
-        sendChat(buildChatPayload(quickReply.value, false, displayText))
+        sendChat(buildChatPayload(quickReply.value, false, displayText, quickReply.icon))
     }
 
     /**
@@ -1006,7 +1006,12 @@ internal class StompConnector(
         )
     }
 
-    private fun buildChatPayload(message: String, triggerMenu: Boolean = false, displayText: String? = null): ChatPayload {
+    private fun buildChatPayload(
+        message: String,
+        triggerMenu: Boolean = false,
+        displayText: String? = null,
+        icon: String? = null,
+    ): ChatPayload {
         val result = ChatPayload(
             message = message,
             messageHash = message.generateMD5(),
@@ -1016,14 +1021,14 @@ internal class StompConnector(
 
         if (!triggerMenu) {
             EventBus.getDefault().post(
-                ChatEvent("", generateOutgoingChatText(result, displayText), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING)
+                ChatEvent("", generateOutgoingChatText(result, displayText, icon), ChatEvent.Status.INCOMING, ChatEvent.Type.OUTGOING)
             )
         }
 
         return result
     }
 
-    private fun generateOutgoingChatText(message: ChatPayload, displayText: String? = null): Chat? {
+    private fun generateOutgoingChatText(message: ChatPayload, displayText: String? = null, icon: String? = null): Chat? {
         val transactionId = message.transactionId?.takeIf { it.isNotEmpty() } ?: return null
         val timestamp = Calendar.getInstance().apply { timeInMillis = transactionId.toLong() }.time
 
@@ -1033,7 +1038,8 @@ internal class StompConnector(
             text = displayText ?: message.message,
             type = Chat.Type.TEXT,
             createdAt = timestamp,
-            state = Chat.State.SENDING
+            state = Chat.State.SENDING,
+            icon = icon,
         )
     }
 

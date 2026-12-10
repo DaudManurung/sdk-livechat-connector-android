@@ -17,6 +17,11 @@ data class Chat(
     var sourceDocuments: List<ChatSourceDocument>? = null,
     /** Komponen interaktif (radio, dst.) yang dipisah dari [text]. Null/kosong kalau gak ada. */
     var components: List<ChatComponent>? = null,
+    /**
+     * URL ikon untuk bubble pesan keluar yang berasal dari `sendReaction` (mis. pill menu yang di-tap).
+     * Null untuk pesan biasa dan seluruh pesan masuk. Tidak dipulihkan dari riwayat.
+     */
+    var icon: String? = null,
 ) : Comparable<Chat> {
 
     enum class State {

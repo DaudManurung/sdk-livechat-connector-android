@@ -46,6 +46,7 @@ sealed class ChatComponent {
         /** URL gambar ikon, atau null. */
         val icon: String? = null,
     ) {
-        fun toQuickReply() = QuickReply(label = title, value = payload)
+        /** Sama seperti [Option.toQuickReply], plus [icon] yang dibawa ke bubble user lewat [Chat.icon]. */
+        fun toQuickReply() = QuickReply(label = title, value = payload, icon = icon)
     }
 }
