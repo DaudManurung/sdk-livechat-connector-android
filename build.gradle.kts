@@ -1,6 +1,5 @@
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import java.util.Properties
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 plugins {
@@ -10,12 +9,18 @@ plugins {
     id("com.gradleup.shadow") version "8.3.5" apply false
 }
 
-// Stamp dipakai nama AAR biasa dan AAR tunggal.
-val buildStamp: String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMdd-HHmm"))
+// Versi SDK: SATU sumber di version.properties (sdkVersion). Dipakai nama AAR, BuildConfig.SDK_VERSION,
+// dan metadata SBOM/notices di dalam AAR tunggal. Aturan naik versi: CHANGELOG.md.
+// (Bukan di gradle.properties: file itu berisi setelan lokal per mesin.)
+val sdkVersion: String = run {
+    val props = Properties()
+    rootProject.file("version.properties").inputStream().use { props.load(it) }
+    props.getProperty("sdkVersion") ?: throw GradleException("sdkVersion tidak ada di version.properties")
+}
+version = sdkVersion
 
 android {
     namespace = "com.imi.dolphin.livechat"
-    version = 1.0+1
     compileSdk = 35
 
     defaultConfig {
@@ -23,6 +28,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
         multiDexEnabled = true
+        buildConfigField("String", "SDK_VERSION", "\"$sdkVersion\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -50,7 +60,7 @@ android {
     libraryVariants.all {
         outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                "dolphin-livechat-${buildType.name}-$buildStamp.aar"
+                "dolphin-livechat-${buildType.name}-$sdkVersion.aar"
         }
     }
 }
@@ -77,7 +87,7 @@ dependencies {
 // ---------------------------------------------------------------------------------------------
 // AAR tunggal: SDK + library pihak ketiga digabung dalam satu AAR, package library digeser
 // (relocation) supaya tidak bentrok dengan library yang sudah ada di app client.
-//   ./gradlew singleAar   ->  build/outputs/aar-single/dolphin-livechat-single-<stamp>.aar
+//   ./gradlew singleAar   ->  build/outputs/aar-single/dolphin-livechat-<sdkVersion>.aar
 // ---------------------------------------------------------------------------------------------
 val embeddedGroups = setOf(
     "com.squareup.okhttp3", "com.squareup.okio", "com.squareup.retrofit2", "com.google.code.gson",
@@ -129,7 +139,7 @@ val collectEmbeddedLibs = tasks.register("collectEmbeddedLibs") {
 }
 
 // 2) Unzip AAR hasil assembleRelease.
-val aarFile = layout.buildDirectory.file("outputs/aar/dolphin-livechat-release-$buildStamp.aar")
+val aarFile = layout.buildDirectory.file("outputs/aar/dolphin-livechat-release-$sdkVersion.aar")
 val unpackSdkAar = tasks.register<Sync>("unpackSdkAar") {
     dependsOn("assembleRelease")
     from(aarFile.map { zipTree(it) })
@@ -185,12 +195,15 @@ val singleAarRules = tasks.register("singleAarRules") {
 tasks.register<Zip>("singleAar") {
     notCompatibleWithConfigurationCache("packaging fat AAR")
     dependsOn(shadowSdk, singleAarRules)
-    archiveFileName.set("dolphin-livechat-single-$buildStamp.aar")
+    archiveFileName.set("dolphin-livechat-$sdkVersion.aar")
     destinationDirectory.set(layout.buildDirectory.dir("outputs/aar-single"))
     from(singleDir.map { it.dir("aar") }) { exclude("classes.jar", "proguard.txt") }
     from(singleDir.map { it.file("shaded/classes.jar") })
     from(singleDir.map { it.file("proguard-single.txt") }) { rename { "proguard.txt" } }
-    from(layout.projectDirectory.dir("legal")) { into("assets/dolphin-livechat") }
+    from(layout.projectDirectory.dir("legal")) {
+        into("assets/dolphin-livechat")
+        filter { line -> line.replace("@SDK_VERSION@", sdkVersion) }
+    }
     doLast {
         logger.lifecycle("AAR tunggal: ${archiveFile.get().asFile}")
     }

@@ -76,16 +76,21 @@ Pasang AAR baru di `sample-mobile-app/app/libs/` (hapus yang lama), build **rele
 2. Perbarui `legal/sbom.cdx.json` dan `legal/THIRD_PARTY_NOTICES.txt` (versi, dan lisensi kalau berubah). Task `singleAar` sengaja gagal kalau ada library yang belum tercatat.
 3. Kalau package library baru belum digeser, tambahkan `relocate(...)` di task `shadowSdk`, plus rule R8 di `consumer-rules-single.pro` bila library memakai refleksi.
 4. Jalankan `tools/regression.sh` (semua langkah) dan uji manual di bagian 3.
-5. Catat perubahan dan kirim AAR baru.
+5. Naikkan versi PATCH, catat di `CHANGELOG.md`, lalu rilis sesuai bagian 5.
 
 Library di dalam AAR sudah digeser namanya, jadi scanner dependency di sisi app tidak akan mengenalinya dari nama class. Acuan komponen untuk client adalah `assets/dolphin-livechat/sbom.cdx.json` di dalam AAR.
 
 ---
 
-## 5. Pencatatan rilis
+## 5. Versi dan pencatatan rilis
 
-SDK **belum memakai nomor versi resmi**; AAR diberi cap waktu (`dolphin-livechat-single-<yyMMdd-HHmm>.aar`). Sampai versi resmi diterapkan, setiap rilis catat:
+Versi mengikuti Semantic Versioning dan ditulis di satu tempat: `sdkVersion` di `version.properties`. Aturan naik versi ada di [CHANGELOG.md](../CHANGELOG.md): PATCH untuk perbaikan bug dan keamanan (termasuk upgrade library karena CVE), MINOR untuk fitur yang kompatibel, MAJOR bila aplikasi harus mengubah kode.
 
-- nama file AAR dan SHA-256-nya (`shasum -a 256 <aar>`)
-- commit SDK (`git rev-parse --short HEAD`)
-- ringkasan hasil `tools/regression.sh` dan tanggal `docs/CVE_SCAN.md`
+Setiap rilis:
+
+- [ ] Naikkan `sdkVersion` di `version.properties`
+- [ ] Pindahkan isi "Belum dirilis" di `CHANGELOG.md` ke versi baru, beri tanggal
+- [ ] `tools/regression.sh` lulus semua langkah (termasuk device) dan uji manual bagian 3 selesai
+- [ ] Catat SHA-256 AAR: `shasum -a 256 build/outputs/aar-single/dolphin-livechat-<versi>.aar`
+- [ ] Commit, lalu tag `v<versi>` (`git tag -a v<versi> -m "<versi>"`)
+- [ ] Kirim ke client: AAR, SHA-256, entri changelog, `docs/CVE_SCAN.md`

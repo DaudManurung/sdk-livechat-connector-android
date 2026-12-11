@@ -1,5 +1,6 @@
 DOLPHIN LIVECHAT SDK - PEMBERITAHUAN KOMPONEN PIHAK KETIGA
 ==========================================================
+Versi SDK: @SDK_VERSION@
 
 AAR tunggal ini memuat salinan library open source berikut di dalamnya. Package-nya digeser
 (relocation) agar tidak bentrok dengan library yang sama di aplikasi Anda. Kode library tidak

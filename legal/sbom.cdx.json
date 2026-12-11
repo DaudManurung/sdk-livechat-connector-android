@@ -7,7 +7,9 @@
     "component": {
       "type": "library",
       "name": "dolphin-livechat-single",
-      "description": "Dolphin LiveChat SDK, AAR tunggal"
+      "description": "Dolphin LiveChat SDK, AAR tunggal",
+      "version": "@SDK_VERSION@",
+      "purl": "pkg:generic/3dolphins/dolphin-livechat@@SDK_VERSION@"
     }
   },
   "components": [

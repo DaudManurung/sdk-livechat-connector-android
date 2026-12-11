@@ -30,7 +30,7 @@ SDK Kotlin untuk menghubungkan aplikasi Android ke live chat [3Dolphins](https:/
 
 ### a. Taruh AAR
 
-SDK dikirim sebagai **satu file**: `dolphin-livechat-single-<yyMMdd-HHmm>.aar` (cara build-nya di [bab 11](#11-build-sdk)). Copy ke `app/libs/`, lalu di `app/build.gradle.kts`:
+SDK dikirim sebagai **satu file**: `dolphin-livechat-<versi>.aar`, mis. `dolphin-livechat-1.0.0.aar` (cara build-nya di [bab 11](#11-build-sdk)). Copy ke `app/libs/`, lalu di `app/build.gradle.kts`:
 
 ```kotlin
 dependencies {
@@ -76,7 +76,7 @@ Karena package-nya digeser, scanner dependency tidak akan mengenali library itu 
 
 ### d. (Alternatif) AAR biasa + dependency terpisah
 
-Untuk tim yang ingin mengatur versi library sendiri, `./gradlew assembleRelease` menghasilkan AAR **tanpa** library di dalamnya (`dolphin-livechat-release-<yyMMdd-HHmm>.aar`). App lalu wajib menambahkan:
+Untuk tim yang ingin mengatur versi library sendiri, `./gradlew assembleRelease` menghasilkan AAR **tanpa** library di dalamnya (`dolphin-livechat-release-<versi>.aar`). App lalu wajib menambahkan:
 
 ```kotlin
 implementation("com.squareup.retrofit2:retrofit:2.11.0")
@@ -607,14 +607,14 @@ cd imi-dolphin-livechat-kotlin
 
 | Task | Output | Isi |
 |---|---|---|
-| `./gradlew singleAar` | `build/outputs/aar-single/dolphin-livechat-single-<yyMMdd-HHmm>.aar` | **AAR tunggal untuk client**: SDK + library (package digeser) + rule R8 + lisensi/SBOM |
-| `./gradlew assembleRelease` | `build/outputs/aar/dolphin-livechat-release-<yyMMdd-HHmm>.aar` | AAR biasa, tanpa library (lihat [1.d](#d-alternatif-aar-biasa--dependency-terpisah)) |
+| `./gradlew singleAar` | `build/outputs/aar-single/dolphin-livechat-<versi>.aar` | **AAR tunggal untuk client**: SDK + library (package digeser) + rule R8 + lisensi/SBOM |
+| `./gradlew assembleRelease` | `build/outputs/aar/dolphin-livechat-release-<versi>.aar` | AAR biasa, tanpa library (lihat [1.d](#d-alternatif-aar-biasa--dependency-terpisah)) |
 
 Cara kerja `singleAar`: library pihak ketiga digabung ke `classes.jar` dan package-nya digeser ke `com.imi.dolphin.livechat.shaded.*` (EventBus ke `com.imi.dolphin.livechat.eventbus`, STOMP ke `com.imi.dolphin.livechat.shaded.stomp`), lalu rule R8 dan `legal/` ikut dimasukkan.
 
 > **Update versi library?** Perbarui juga `legal/THIRD_PARTY_NOTICES.txt` dan `legal/sbom.cdx.json`. Task `singleAar` sengaja **gagal** kalau ada library yang di-embed tapi belum tercatat di SBOM.
 
-> Cap waktu di nama file diambil saat konfigurasi Gradle. Kalau configuration cache aktif, cap bisa basi dan menimpa file lama. Untuk `assembleRelease`, build dengan `--no-configuration-cache` lalu cek waktu modifikasi AAR-nya. Task `singleAar` sudah otomatis menonaktifkan configuration cache.
+> Versi diambil dari `sdkVersion` di `version.properties`. Aturan naik versi dan riwayat perubahan: [CHANGELOG.md](CHANGELOG.md). Versi yang terpasang bisa dibaca app lewat `DolphinLiveChatVersion.NAME`.
 
 Unit test: `./gradlew testDebugUnitTest`
 

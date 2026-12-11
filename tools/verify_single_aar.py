@@ -74,8 +74,14 @@ def class_refs(data):
 
 
 def main():
-    aar = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else max(
-        (ROOT / "build/outputs/aar-single").glob("*.aar"), key=lambda p: p.stat().st_mtime)
+    if len(sys.argv) > 1:
+        aar = pathlib.Path(sys.argv[1])
+    else:
+        found = sorted((ROOT / "build/outputs/aar-single").glob("*.aar"), key=lambda p: p.stat().st_mtime)
+        if not found:
+            print("Tidak ada AAR tunggal di build/outputs/aar-single. Jalankan ./gradlew singleAar dulu.")
+            return 1
+        aar = found[-1]
     errors, notes = [], []
     z = zipfile.ZipFile(aar)
     names = set(z.namelist())
@@ -106,10 +112,18 @@ def main():
 
     sbom = json.loads(z.read("assets/dolphin-livechat/sbom.cdx.json"))
     notices = z.read("assets/dolphin-livechat/THIRD_PARTY_NOTICES.txt").decode()
+    sdk_version = sbom.get("metadata", {}).get("component", {}).get("version", "")
+    if not sdk_version or "@SDK_VERSION@" in sdk_version or "@SDK_VERSION@" in notices:
+        errors.append("versi SDK tidak tertanam di SBOM/notices (placeholder @SDK_VERSION@ masih ada)")
+    elif sdk_version not in aar.name:
+        errors.append(f"nama file AAR tidak memuat versi SDK {sdk_version}")
+    if "com/imi/dolphin/livechat/DolphinLiveChatVersion" not in classes:
+        errors.append("kelas DolphinLiveChatVersion tidak ada")
     for c in sbom["components"]:
         if c["name"] not in notices: errors.append(f"komponen SBOM tidak ada di notices: {c['name']}")
 
     notes.append(f"{len(classes)} class, semua di bawah {SDK_PREFIX}" if not outside else "")
+    notes.append(f"versi SDK: {sdk_version}")
     notes.append(f"{len(sbom['components'])} komponen di SBOM")
     manifest = z.read("AndroidManifest.xml").decode(errors="replace")
     notes.append("permission: " + ", ".join(sorted({p.split('"')[1] for p in manifest.split("uses-permission")[1:] if '"' in p})))
