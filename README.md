@@ -618,6 +618,14 @@ Cara kerja `singleAar`: library pihak ketiga digabung ke `classes.jar` dan packa
 
 Unit test: `./gradlew testDebugUnitTest`
 
+Regression lengkap sebelum rilis (unit test, build AAR tunggal, verifikasi isi AAR, scan CVE, app uji tanpa dependency, uji di HP):
+
+```
+tools/regression.sh
+```
+
+Langkah dan uji manualnya: [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md). Hasil scan CVE terakhir: [docs/CVE_SCAN.md](docs/CVE_SCAN.md).
+
 Bug / pertanyaan (khusus developer 3Dolphins): [GitLab Issues](https://jupiter.3dolphinsocial.com/3dolphins/dolphin-sdk/imi-dolphin-livechat-kotlin/issues)
 
 ## Lisensi

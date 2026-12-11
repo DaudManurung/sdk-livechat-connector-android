@@ -1,0 +1,3 @@
+# Salinan AAR yang diuji (disalin oleh tools/regression.sh) dan konfigurasi lokal
+app/libs/*.aar
+local.properties
